@@ -13,6 +13,7 @@ use App\Policies\PaymentPolicy;
 use App\Policies\ProductPolicy;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -26,6 +27,11 @@ class AppServiceProvider extends ServiceProvider
     {
         // Warn immediately during local development and testing if an N+1 query sneaks in
         Model::preventLazyLoading(! $this->app->isProduction());
+
+        // Force HTTPS asset and route URLs behind Render's TLS reverse proxy in production
+        if ($this->app->isProduction()) {
+            URL::forceScheme('https');
+        }
 
         // Single-workspace access: deactivated accounts are denied; active authenticated users pass gates
         Gate::before(function (User $user): ?bool {
