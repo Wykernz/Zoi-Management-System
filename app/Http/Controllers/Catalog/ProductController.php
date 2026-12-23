@@ -10,9 +10,10 @@ use App\Models\Product;
 use App\Services\ActivityLogService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\View\View;
 
@@ -64,9 +65,13 @@ class ProductController extends Controller
         $validated = $request->validated();
 
         $product = DB::transaction(function () use ($validated, $request): Product {
-            $imagePath = null;
+            $imagePath = ! empty($validated['image_url']) ? trim((string) $validated['image_url']) : null;
+            $imageData = null;
+            $imageMime = null;
+
             if ($request->hasFile('image')) {
-                $imagePath = Storage::disk('public')->putFile('products', $request->file('image'));
+                [$imageData, $imageMime] = $this->compressUploadedImage($request->file('image'));
+                $imagePath = null;
             }
 
             $defaultCategory = Category::firstOrCreate(
@@ -80,6 +85,8 @@ class ProductController extends Controller
                 'slug' => $this->generateUniqueSlug($validated['name']),
                 'description' => $validated['description'] ?? null,
                 'image_path' => $imagePath,
+                'image_data' => $imageData,
+                'image_mime' => $imageMime,
                 'is_available' => $request->boolean('is_available', true),
                 'is_archived' => false,
             ]);
@@ -137,11 +144,21 @@ class ProductController extends Controller
         $validated = $request->validated();
 
         DB::transaction(function () use ($validated, $request, $product): void {
-            $oldImagePath = $product->image_path;
-            $newImagePath = $oldImagePath;
+            $newImagePath = $product->image_path;
+            $newImageData = $product->image_data;
+            $newImageMime = $product->image_mime;
 
-            if ($request->hasFile('image')) {
-                $newImagePath = Storage::disk('public')->putFile('products', $request->file('image'));
+            if ($request->boolean('remove_image')) {
+                $newImagePath = null;
+                $newImageData = null;
+                $newImageMime = null;
+            } elseif ($request->hasFile('image')) {
+                [$newImageData, $newImageMime] = $this->compressUploadedImage($request->file('image'));
+                $newImagePath = null;
+            } elseif (! empty($validated['image_url'])) {
+                $newImagePath = trim((string) $validated['image_url']);
+                $newImageData = null;
+                $newImageMime = null;
             }
 
             $product->update([
@@ -151,12 +168,10 @@ class ProductController extends Controller
                     : $product->slug,
                 'description' => $validated['description'] ?? null,
                 'image_path' => $newImagePath,
+                'image_data' => $newImageData,
+                'image_mime' => $newImageMime,
                 'is_available' => $request->boolean('is_available'),
             ]);
-
-            if ($newImagePath !== $oldImagePath && $oldImagePath) {
-                Storage::disk('public')->delete($oldImagePath);
-            }
 
             $keptVariantIds = [];
             foreach ($validated['variants'] as $index => $variantData) {
@@ -239,6 +254,64 @@ class ProductController extends Controller
         return redirect()
             ->route('products.index')
             ->with('success', "Product \"{$productName}\" has been deleted from the menu. Past orders remain intact.");
+    }
+
+    public function image(Product $product): Response
+    {
+        abort_if(empty($product->image_data), 404);
+
+        $binary = base64_decode($product->image_data, true);
+        abort_if($binary === false, 404);
+
+        return response($binary, 200, [
+            'Content-Type' => $product->image_mime ?: 'image/jpeg',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
+    }
+
+    /**
+     * Resize & compress uploaded photos (max 800px, ~30–60 KB JPEG) so they survive
+     * ephemeral cloud restarts (Wasmer Edge) while keeping database storage tiny.
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function compressUploadedImage(UploadedFile $file): array
+    {
+        $rawBytes = (string) file_get_contents($file->getRealPath());
+        $mime = $file->getMimeType() ?: 'image/jpeg';
+
+        if (function_exists('imagecreatefromstring') && function_exists('imagejpeg')) {
+            $src = @imagecreatefromstring($rawBytes);
+            if ($src !== false) {
+                $width = imagesx($src);
+                $height = imagesy($src);
+                $maxDim = 800;
+
+                if ($width > $maxDim || $height > $maxDim) {
+                    $ratio = min($maxDim / $width, $maxDim / $height);
+                    $newWidth = max(1, (int) round($width * $ratio));
+                    $newHeight = max(1, (int) round($height * $ratio));
+
+                    $dst = imagecreatetruecolor($newWidth, $newHeight);
+                    $white = imagecolorallocate($dst, 255, 255, 255);
+                    imagefill($dst, 0, 0, $white);
+                    imagecopyresampled($dst, $src, 0, 0, 0, 0, $newWidth, $newHeight, $width, $height);
+                    imagedestroy($src);
+                    $src = $dst;
+                }
+
+                ob_start();
+                imagejpeg($src, null, 78);
+                $compressed = (string) ob_get_clean();
+                imagedestroy($src);
+
+                if ($compressed !== '') {
+                    return [base64_encode($compressed), 'image/jpeg'];
+                }
+            }
+        }
+
+        return [base64_encode($rawBytes), $mime];
     }
 
     private function generateUniqueSlug(string $name, ?int $ignoreId = null): string

@@ -58,9 +58,9 @@
             @foreach ($products as $product)
                 <div class="flex flex-col overflow-hidden rounded-xl border border-warm-border bg-white shadow-xs">
                     <div class="h-44 w-full bg-cream-dark">
-                        @if ($product->image_path)
+                        @if ($product->imageUrl())
                             <img
-                                src="{{ Storage::url($product->image_path) }}"
+                                src="{{ $product->imageUrl() }}"
                                 alt="{{ $product->name }}"
                                 class="h-full w-full object-cover"
                             >

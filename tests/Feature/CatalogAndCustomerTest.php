@@ -50,8 +50,13 @@ class CatalogAndCustomerTest extends TestCase
 
         $product = Product::with('variants')->where('slug', 'classic-basque-burnt-cheesecake')->firstOrFail();
         $this->assertCount(2, $product->variants);
-        $this->assertNotNull($product->image_path);
-        Storage::disk('public')->assertExists($product->image_path);
+        $this->assertNotNull($product->image_data);
+        $this->assertNotNull($product->imageUrl());
+
+        $this->actingAs($admin)
+            ->get(route('products.image', $product))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'image/jpeg');
 
         $firstVariant = $product->variants->first();
         $secondVariant = $product->variants->last();

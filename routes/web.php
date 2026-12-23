@@ -38,6 +38,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::patch('/{product}/toggle-archive', [ProductController::class, 'toggleArchive'])->name('toggle-archive');
         Route::delete('/{product}', [ProductController::class, 'destroy'])->name('destroy');
         Route::get('/', [ProductController::class, 'index'])->name('index');
+        Route::get('/{product}/image', [ProductController::class, 'image'])->name('image');
         Route::get('/{product}', [ProductController::class, 'show'])->name('show');
     });
 

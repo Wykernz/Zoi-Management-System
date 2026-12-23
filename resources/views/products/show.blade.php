@@ -43,8 +43,8 @@
     <div class="grid gap-6 lg:grid-cols-3">
         <x-card class="lg:col-span-1" :padding="false">
             <div class="h-64 w-full overflow-hidden rounded-t-xl bg-cream-dark">
-                @if ($product->image_path)
-                    <img src="{{ Storage::url($product->image_path) }}" alt="{{ $product->name }}" class="h-full w-full object-cover">
+                @if ($product->imageUrl())
+                    <img src="{{ $product->imageUrl() }}" alt="{{ $product->name }}" class="h-full w-full object-cover">
                 @else
                     <div class="flex h-full w-full items-center justify-center text-xs font-medium uppercase tracking-widest text-gray-400">
                         No Image Uploaded

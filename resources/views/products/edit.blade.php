@@ -54,7 +54,7 @@
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
-                        <label for="image" class="block text-sm font-medium text-gray-700">Replace Image (optional)</label>
+                        <label for="image" class="block text-sm font-medium text-gray-700">Upload Replacement Image (optional)</label>
                         <input
                             id="image"
                             name="image"
@@ -62,22 +62,38 @@
                             accept="image/jpeg,image/png,image/webp"
                             class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-forest-soft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-forest hover:file:bg-forest hover:file:text-white"
                         >
-                        @if ($product->image_path)
-                            <p class="mt-1 text-xs text-gray-500">Current image will be replaced if you upload a new file.</p>
-                        @endif
+                        <p class="mt-1 text-xs text-gray-400">Auto-compressed &amp; stored persistently in MySQL.</p>
                     </div>
-                    <div class="flex items-center pt-5">
-                        <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-                            <input
-                                type="checkbox"
-                                name="is_available"
-                                value="1"
-                                @checked(old('is_available', $product->is_available))
-                                class="rounded border-warm-border text-forest focus:ring-forest"
-                            >
-                            <span>Available for ordering</span>
+                    <div>
+                        <label for="image_url" class="block text-sm font-medium text-gray-700">Or Paste Image URL (optional)</label>
+                        <input
+                            id="image_url"
+                            name="image_url"
+                            type="url"
+                            value="{{ old('image_url', \Illuminate\Support\Str::startsWith((string) $product->image_path, ['http://', 'https://']) ? $product->image_path : '') }}"
+                            placeholder="https://example.com/photo.jpg"
+                            class="mt-1 block w-full rounded-lg border border-warm-border px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
+                        >
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-5">
+                    <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                        <input
+                            type="checkbox"
+                            name="is_available"
+                            value="1"
+                            @checked(old('is_available', $product->is_available))
+                            class="rounded border-warm-border text-forest focus:ring-forest"
+                        >
+                        <span>Available for ordering</span>
+                    </label>
+                    @if ($product->imageUrl())
+                        <label class="inline-flex items-center gap-2 text-sm text-rose-700">
+                            <input type="checkbox" name="remove_image" value="1" class="rounded border-rose-300 text-rose-600 focus:ring-rose-500">
+                            <span>Remove current image</span>
                         </label>
-                    </div>
+                    @endif
                 </div>
 
                 <div class="border-t border-warm-border pt-5">

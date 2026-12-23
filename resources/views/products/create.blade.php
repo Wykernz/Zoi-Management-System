@@ -50,7 +50,7 @@
 
                 <div class="grid gap-4 sm:grid-cols-2">
                     <div>
-                        <label for="image" class="block text-sm font-medium text-gray-700">Product Image (optional)</label>
+                        <label for="image" class="block text-sm font-medium text-gray-700">Upload Product Image (optional)</label>
                         <input
                             id="image"
                             name="image"
@@ -58,20 +58,33 @@
                             accept="image/jpeg,image/png,image/webp"
                             class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-forest-soft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-forest hover:file:bg-forest hover:file:text-white"
                         >
-                        <p class="mt-1 text-xs text-gray-400">JPG, PNG, or WebP up to 2 MB.</p>
+                        <p class="mt-1 text-xs text-gray-400">Auto-compressed (~40 KB) &amp; saved permanently in MySQL.</p>
                     </div>
-                    <div class="flex items-center pt-5">
-                        <label class="inline-flex items-center gap-2 text-sm text-gray-700">
-                            <input
-                                type="checkbox"
-                                name="is_available"
-                                value="1"
-                                @checked(old('is_available', true))
-                                class="rounded border-warm-border text-forest focus:ring-forest"
-                            >
-                            <span>Available for ordering</span>
-                        </label>
+                    <div>
+                        <label for="image_url" class="block text-sm font-medium text-gray-700">Or Paste Image URL (optional)</label>
+                        <input
+                            id="image_url"
+                            name="image_url"
+                            type="url"
+                            value="{{ old('image_url') }}"
+                            placeholder="https://example.com/photo.jpg"
+                            class="mt-1 block w-full rounded-lg border border-warm-border px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
+                        >
+                        <p class="mt-1 text-xs text-gray-400">Uses 0 bytes of database storage if hosted externally.</p>
                     </div>
+                </div>
+
+                <div>
+                    <label class="inline-flex items-center gap-2 text-sm text-gray-700">
+                        <input
+                            type="checkbox"
+                            name="is_available"
+                            value="1"
+                            @checked(old('is_available', true))
+                            class="rounded border-warm-border text-forest focus:ring-forest"
+                        >
+                        <span>Available for ordering</span>
+                    </label>
                 </div>
 
                 {{-- Dynamic Variants Builder --}}
