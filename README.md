@@ -1,58 +1,55 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Zoi Management System
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+A complete, role-based **Business Management System for a Pastry & Pasta Business**, built with **Laravel 13**, **MySQL**, **Blade**, **Tailwind CSS v4**, **Alpine.js**, and **Vite**.
 
-## About Laravel
+## Features
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- **Role-Aware Business Dashboard:** Sales Today, Sales This Month, 14-day interactive sales chart, unpaid balances, popular products, recent orders/transactions, and kitchen activity.
+- **Order Management:** Multi-item orders, existing or inline new customers, authoritative server-side pricing with historical price snapshots, permission-gated discounts, pickup/delivery scheduling, and atomic cancellation.
+- **Product Catalog:** Categories, products, multiple variants/sizes with independent Peso (`₱`) prices, image uploads, availability toggles, and safe archiving.
+- **Customer Directory:** Searchable profiles, notes, lifetime non-cancelled purchase totals, unpaid balances, and full order history.
+- **Payment Ledger:** Full, partial, and down payments, multiple payments per order, UUID idempotency keys (blocks duplicate submissions), overpayment guards, Admin-only voids & refunds, and global transaction ledger.
+- **Kitchen Production Queue:** Auto-queued from confirmed orders (configurable trigger), partial batch tracking, rework/rejection math, assignment/self-claim, and immutable `production_updates` history.
+- **Fulfillment & Quality Checking:** Independent QC verification gate separate from Kitchen, partial fulfillment tracking, damaged/rejected rework loopback back to Kitchen, and Admin-approved exceptions.
+- **Delivery & Pickup Management:** Hard fulfillment gate before dispatch/handoff, optional full-payment-before-handoff rule, rider assignment, failed delivery remarks & rescheduling, and IDOR-protected rider views.
+- **Reports, Exports & Audit Logs:** Daily/weekly/monthly/annual/custom reports, 6 streamed UTF-8 CSV exports (formula-injection safe), print-to-PDF summary view, dynamic System Settings (cached), and immutable Activity Logs with Before/After JSON diffs.
+- **Security & Production Ready:** RBAC (`roles`, `permissions`, Gates, Policies, active-account middleware), HTTP security headers, branded `403`/`404`/`419`/`500` error pages, `ProductionSeeder`, `zoi:create-admin`, and automated daily MySQL backups (`zoi:backup-db`).
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Agentic Development
-
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+## Local Development Setup
 
 ```bash
-composer require laravel/boost --dev
-
-php artisan boost:install
+composer install
+npm install
+cp .env.example .env
+php artisan key:generate
+# Ensure MySQL is running and create database `zoi_management`
+php artisan migrate --seed
+php artisan storage:link
+npm run build
+php artisan serve
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+Visit **`http://127.0.0.1:8000`**.
 
-## Contributing
+### Seeded Development Accounts (Password: `password`)
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+| Role | Email |
+| :--- | :--- |
+| Administrator / Owner | `admin@zoi.test` |
+| Order Staff | `orders@zoi.test` |
+| Kitchen Staff | `kitchen@zoi.test` |
+| Fulfillment Staff | `fulfillment@zoi.test` |
+| Delivery Staff | `delivery@zoi.test` |
 
-## Code of Conduct
+> **Security Note:** Never use `DatabaseSeeder` demo accounts in production. Use `php artisan db:seed --class=ProductionSeeder` followed by `php artisan zoi:create-admin`.
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Running Automated Tests & Formatting
 
-## Security Vulnerabilities
+```bash
+php artisan test
+php vendor/bin/pint --test
+```
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Production Deployment
 
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+See the step-by-step guide in [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
