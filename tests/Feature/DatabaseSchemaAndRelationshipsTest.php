@@ -105,7 +105,7 @@ class DatabaseSchemaAndRelationshipsTest extends TestCase
         $this->assertSame(2, $lasagnaItem->remainingToVerify());
 
         // Polymorphic audit log points back to the Order model
-        $log = ActivityLog::where('action', 'order.confirmed')->firstOrFail();
+        $log = ActivityLog::with('subject')->where('action', 'order.confirmed')->firstOrFail();
         $this->assertTrue($log->subject->is($order));
     }
 
@@ -116,7 +116,7 @@ class DatabaseSchemaAndRelationshipsTest extends TestCase
         $cakeVariant = ProductVariant::where('sku', 'CAKE-CHOC-8')->firstOrFail();
         $cakeVariant->update(['price' => 1650.00]);
 
-        $completedOrder = Order::with('items')
+        $completedOrder = Order::with('items.variant')
             ->where('order_reference', 'ZOI-20261223-0002')
             ->firstOrFail();
 
