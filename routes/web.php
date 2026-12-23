@@ -11,6 +11,8 @@ use App\Http\Controllers\Fulfillment\FulfillmentController;
 use App\Http\Controllers\Orders\OrderController;
 use App\Http\Controllers\Payments\PaymentController;
 use App\Http\Controllers\Production\ProductionController;
+use App\Http\Controllers\Reports\ReportController;
+use App\Http\Controllers\Settings\SettingController;
 use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Support\Facades\Route;
 
@@ -104,7 +106,7 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::patch('/{task}/progress', [ProductionController::class, 'recordProgress'])->name('progress');
     });
 
-    // Fulfillment & Quality Checking (scoped bindings ensure item belongs to order)
+    // Fulfillment & Quality Checking
     Route::prefix('fulfillment')->name('fulfillment.')->middleware('permission:fulfillment.view')->scopeBindings()->group(function () {
         Route::get('/', [FulfillmentController::class, 'index'])->name('index');
         Route::get('/{order}', [FulfillmentController::class, 'show'])->name('show');
@@ -124,6 +126,13 @@ Route::middleware(['auth', 'active'])->group(function () {
         Route::patch('/{delivery}/status', [DeliveryController::class, 'updateStatus'])->name('status');
     });
 
+    // Reports & Analytics (Admin only)
+    Route::prefix('reports')->name('reports.')->middleware('permission:reports.view')->group(function () {
+        Route::get('/', [ReportController::class, 'index'])->name('index');
+        Route::get('/print', [ReportController::class, 'print'])->name('print');
+        Route::get('/export/{type}', [ReportController::class, 'export'])->name('export');
+    });
+
     // Administrator-only Staff & Role Management
     Route::middleware('permission:staff.manage')
         ->prefix('staff')
@@ -136,4 +145,11 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::put('/{staff}', [StaffController::class, 'update'])->name('update');
             Route::patch('/{staff}/toggle-active', [StaffController::class, 'toggleActive'])->name('toggle-active');
         });
+
+    // System Settings & Audit Logs (Admin only)
+    Route::prefix('settings')->name('settings.')->middleware('permission:settings.manage')->group(function () {
+        Route::get('/', [SettingController::class, 'edit'])->name('edit');
+        Route::put('/', [SettingController::class, 'update'])->name('update');
+        Route::get('/audit-logs', [SettingController::class, 'auditLogs'])->name('audit-logs');
+    });
 });
