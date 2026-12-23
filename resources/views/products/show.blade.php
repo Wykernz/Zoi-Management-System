@@ -72,7 +72,6 @@
                     <thead class="bg-cream/60 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
                         <tr>
                             <th class="px-5 py-3">Variant / Size</th>
-                            <th class="px-5 py-3">SKU</th>
                             <th class="px-5 py-3 text-right">Price</th>
                             <th class="px-5 py-3">Availability</th>
                         </tr>
@@ -81,7 +80,6 @@
                         @foreach ($product->variants as $variant)
                             <tr>
                                 <td class="px-5 py-3.5 font-medium text-gray-900">{{ $variant->name }}</td>
-                                <td class="px-5 py-3.5 font-mono text-xs text-gray-500">{{ $variant->sku ?: '—' }}</td>
                                 <td class="px-5 py-3.5 text-right font-semibold text-gray-900">₱{{ number_format((float) $variant->price, 2) }}</td>
                                 <td class="px-5 py-3.5">
                                     @if ($variant->is_available)

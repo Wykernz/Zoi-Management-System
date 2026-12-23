@@ -1,6 +1,6 @@
 @php
     $initialVariants = old('variants', [
-        ['name' => '', 'sku' => '', 'price' => '', 'is_available' => true],
+        ['name' => '', 'price' => '', 'is_available' => true],
     ]);
 @endphp
 <x-app-layout title="Add Product" heading="Add New Product">
@@ -14,7 +14,7 @@
                 x-data="{
                     variants: @js(array_values($initialVariants)),
                     addVariant() {
-                        this.variants.push({ name: '', sku: '', price: '', is_available: true });
+                        this.variants.push({ name: '', price: '', is_available: true });
                     },
                     removeVariant(index) {
                         if (this.variants.length > 1) {
@@ -112,7 +112,7 @@
                     <div class="mt-3 space-y-3">
                         <template x-for="(variant, index) in variants" :key="index">
                             <div class="grid gap-3 rounded-lg border border-warm-border bg-cream/40 p-3 sm:grid-cols-12 sm:items-end">
-                                <div class="sm:col-span-4">
+                                <div class="sm:col-span-6">
                                     <label class="block text-xs font-medium text-gray-600">Variant / Size Name</label>
                                     <input
                                         type="text"
@@ -123,17 +123,7 @@
                                         class="mt-1 block w-full rounded-lg border border-warm-border bg-white px-3 py-1.5 text-sm focus:border-forest focus:outline-none"
                                     >
                                 </div>
-                                <div class="sm:col-span-3">
-                                    <label class="block text-xs font-medium text-gray-600">SKU (optional)</label>
-                                    <input
-                                        type="text"
-                                        :name="`variants[${index}][sku]`"
-                                        x-model="variant.sku"
-                                        placeholder="e.g. CAKE-8"
-                                        class="mt-1 block w-full rounded-lg border border-warm-border bg-white px-3 py-1.5 text-sm uppercase focus:border-forest focus:outline-none"
-                                    >
-                                </div>
-                                <div class="sm:col-span-3">
+                                <div class="sm:col-span-4">
                                     <label class="block text-xs font-medium text-gray-600">Price (₱)</label>
                                     <input
                                         type="number"

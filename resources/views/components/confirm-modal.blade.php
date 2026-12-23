@@ -57,7 +57,7 @@
                 </div>
             </div>
 
-            @if ($action)
+            @if (is_string($action) && $action !== '')
                 <form method="POST" action="{{ $action }}" class="mt-5 space-y-4">
                     @csrf
                     @if (!in_array(strtoupper($method), ['GET', 'POST']))
@@ -93,6 +93,9 @@
                         >
                             {{ $cancelText }}
                         </button>
+                        @if ($action instanceof \Illuminate\View\ComponentSlot)
+                            {{ $action }}
+                        @endif
                     </div>
                 </div>
             @endif

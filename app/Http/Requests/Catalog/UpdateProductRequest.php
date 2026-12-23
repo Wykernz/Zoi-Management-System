@@ -3,7 +3,6 @@
 namespace App\Http\Requests\Catalog;
 
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 class UpdateProductRequest extends FormRequest
 {
@@ -17,7 +16,7 @@ class UpdateProductRequest extends FormRequest
      */
     public function rules(): array
     {
-        $rules = [
+        return [
             'category_id' => ['required', 'integer', 'exists:categories,id'],
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:1000'],
@@ -30,21 +29,6 @@ class UpdateProductRequest extends FormRequest
             'variants.*.is_available' => ['nullable', 'boolean'],
             'variants.*.sort_order' => ['nullable', 'integer', 'min:0', 'max:9999'],
         ];
-
-        $submittedVariants = $this->input('variants', []);
-        if (is_array($submittedVariants)) {
-            foreach ($submittedVariants as $index => $variant) {
-                $variantId = ! empty($variant['id']) ? (int) $variant['id'] : null;
-                $uniqueSku = Rule::unique('product_variants', 'sku');
-                if ($variantId) {
-                    $uniqueSku = $uniqueSku->ignore($variantId);
-                }
-
-                $rules["variants.{$index}.sku"] = ['nullable', 'string', 'max:60', 'distinct', $uniqueSku];
-            }
-        }
-
-        return $rules;
     }
 
     /**

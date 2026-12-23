@@ -19,7 +19,7 @@
                     name="search"
                     type="text"
                     value="{{ $search }}"
-                    placeholder="Product name, description, or SKU..."
+                    placeholder="Search product name or description..."
                     class="mt-1 block w-full rounded-lg border border-warm-border px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
                 >
             </div>

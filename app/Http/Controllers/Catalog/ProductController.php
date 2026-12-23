@@ -34,8 +34,7 @@ class ProductController extends Controller
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
                     $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%")
-                        ->orWhereHas('variants', fn ($vq) => $vq->where('sku', 'like', "%{$search}%"));
+                        ->orWhere('description', 'like', "%{$search}%");
                 });
             })
             ->when($categoryFilter !== '', fn ($q) => $q->where('category_id', (int) $categoryFilter))
@@ -89,7 +88,6 @@ class ProductController extends Controller
             foreach ($validated['variants'] as $index => $variantData) {
                 $product->variants()->create([
                     'name' => $variantData['name'],
-                    'sku' => ! empty($variantData['sku']) ? strtoupper(trim($variantData['sku'])) : null,
                     'price' => round((float) $variantData['price'], 2),
                     'is_available' => ! empty($variantData['is_available']),
                     'sort_order' => (int) ($variantData['sort_order'] ?? ($index + 1)),
@@ -167,7 +165,6 @@ class ProductController extends Controller
             foreach ($validated['variants'] as $index => $variantData) {
                 $payload = [
                     'name' => $variantData['name'],
-                    'sku' => ! empty($variantData['sku']) ? strtoupper(trim($variantData['sku'])) : null,
                     'price' => round((float) $variantData['price'], 2),
                     'is_available' => ! empty($variantData['is_available']),
                     'sort_order' => (int) ($variantData['sort_order'] ?? ($index + 1)),
