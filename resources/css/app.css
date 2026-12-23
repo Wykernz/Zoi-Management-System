@@ -1,0 +1,25 @@
+@import 'tailwindcss';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../**/*.blade.php';
+@source '../**/*.js';
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+
+    /* Zoi Management System — Warm Minimalist Bakery Palette */
+    --color-cream: #FAF7F2;
+    --color-cream-dark: #F2ECE1;
+    --color-warm-border: #E7E2D8;
+
+    --color-forest: #1F4D3A;
+    --color-forest-dark: #173B2C;
+    --color-forest-light: #2D6A4F;
+    --color-forest-soft: #E9F2EE;
+
+    --color-gold: #C59B43;
+    --color-gold-dark: #A67F2E;
+    --color-gold-soft: #FBF5E6;
+}
