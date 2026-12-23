@@ -2,7 +2,12 @@
 
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\ProfileController;
+use App\Http\Controllers\Catalog\CategoryController;
+use App\Http\Controllers\Catalog\ProductController;
+use App\Http\Controllers\Customers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Orders\OrderController;
+use App\Http\Controllers\Payments\PaymentController;
 use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Support\Facades\Route;
 
@@ -28,6 +33,65 @@ Route::middleware(['auth', 'active'])->group(function () {
 
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password.update');
+
+    // Categories
+    Route::prefix('categories')->name('categories.')->group(function () {
+        Route::get('/', [CategoryController::class, 'index'])->middleware('permission:products.view')->name('index');
+        Route::middleware('permission:products.manage')->group(function () {
+            Route::get('/create', [CategoryController::class, 'create'])->name('create');
+            Route::post('/', [CategoryController::class, 'store'])->name('store');
+            Route::get('/{category}/edit', [CategoryController::class, 'edit'])->name('edit');
+            Route::put('/{category}', [CategoryController::class, 'update'])->name('update');
+            Route::patch('/{category}/toggle-active', [CategoryController::class, 'toggleActive'])->name('toggle-active');
+        });
+    });
+
+    // Products & Variants
+    Route::prefix('products')->name('products.')->group(function () {
+        Route::middleware('permission:products.manage')->group(function () {
+            Route::get('/create', [ProductController::class, 'create'])->name('create');
+            Route::post('/', [ProductController::class, 'store'])->name('store');
+            Route::get('/{product}/edit', [ProductController::class, 'edit'])->name('edit');
+            Route::put('/{product}', [ProductController::class, 'update'])->name('update');
+            Route::patch('/{product}/toggle-archive', [ProductController::class, 'toggleArchive'])->name('toggle-archive');
+        });
+        Route::get('/', [ProductController::class, 'index'])->middleware('permission:products.view')->name('index');
+        Route::get('/{product}', [ProductController::class, 'show'])->middleware('permission:products.view')->name('show');
+    });
+
+    // Customers
+    Route::prefix('customers')->name('customers.')->group(function () {
+        Route::middleware('permission:customers.manage')->group(function () {
+            Route::get('/create', [CustomerController::class, 'create'])->name('create');
+            Route::post('/', [CustomerController::class, 'store'])->name('store');
+            Route::get('/{customer}/edit', [CustomerController::class, 'edit'])->name('edit');
+            Route::put('/{customer}', [CustomerController::class, 'update'])->name('update');
+        });
+        Route::delete('/{customer}', [CustomerController::class, 'destroy'])->middleware('permission:customers.archive')->name('destroy');
+        Route::get('/', [CustomerController::class, 'index'])->middleware('permission:customers.view')->name('index');
+        Route::get('/{customer}', [CustomerController::class, 'show'])->middleware('permission:customers.view')->name('show');
+    });
+
+    // Orders
+    Route::prefix('orders')->name('orders.')->group(function () {
+        Route::middleware('permission:orders.create')->group(function () {
+            Route::get('/create', [OrderController::class, 'create'])->name('create');
+            Route::post('/', [OrderController::class, 'store'])->name('store');
+        });
+        Route::get('/', [OrderController::class, 'index'])->middleware('permission:orders.view')->name('index');
+        Route::get('/{order}', [OrderController::class, 'show'])->name('show');
+        Route::get('/{order}/edit', [OrderController::class, 'edit'])->name('edit');
+        Route::put('/{order}', [OrderController::class, 'update'])->name('update');
+        Route::patch('/{order}/confirm', [OrderController::class, 'confirm'])->name('confirm');
+        Route::patch('/{order}/cancel', [OrderController::class, 'cancel'])->name('cancel');
+        Route::post('/{order}/payments', [PaymentController::class, 'store'])->name('payments.store');
+    });
+
+    // Payments
+    Route::prefix('payments')->name('payments.')->group(function () {
+        Route::get('/', [PaymentController::class, 'index'])->middleware('permission:payments.view')->name('index');
+        Route::patch('/{payment}/void', [PaymentController::class, 'void'])->middleware('permission:payments.void_or_refund')->name('void');
+    });
 
     // Administrator-only Staff & Role Management
     Route::middleware('permission:staff.manage')

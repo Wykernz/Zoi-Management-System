@@ -97,7 +97,11 @@
                             <tbody class="divide-y divide-warm-border">
                                 @foreach ($recentOrders as $order)
                                     <tr class="hover:bg-cream/40">
-                                        <td class="px-5 py-3 font-medium text-forest">{{ $order->order_reference }}</td>
+                                        <td class="px-5 py-3 font-medium">
+                                            <a href="{{ route('orders.show', $order) }}" class="text-forest hover:underline">
+                                                {{ $order->order_reference }}
+                                            </a>
+                                        </td>
                                         <td class="px-5 py-3 text-gray-700">{{ $order->customer->name }}</td>
                                         <td class="px-5 py-3">
                                             <x-status-badge :enum="$order->status" />
