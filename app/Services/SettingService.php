@@ -4,21 +4,39 @@ namespace App\Services;
 
 use App\Models\Setting;
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 
 class SettingService
 {
-    /**
-     * Retrieve a typed setting value from the database.
-     */
-    public function get(string $key, mixed $default = null): mixed
-    {
-        $setting = Setting::where('key', $key)->first();
+    public const CACHE_KEY = 'zoi.settings.all';
 
-        return $setting ? $setting->typedValue() : $default;
+    /**
+     * Load and cache all settings as a key => typed value array.
+     *
+     * @return array<string, mixed>
+     */
+    public function all(): array
+    {
+        return Cache::remember(self::CACHE_KEY, now()->addMinutes(10), function (): array {
+            return Setting::query()
+                ->get(['key', 'value', 'type'])
+                ->mapWithKeys(fn (Setting $setting) => [$setting->key => $setting->typedValue()])
+                ->all();
+        });
     }
 
     /**
-     * Update or create a setting value cleanly.
+     * Retrieve a typed setting value using the cached settings map.
+     */
+    public function get(string $key, mixed $default = null): mixed
+    {
+        $all = $this->all();
+
+        return array_key_exists($key, $all) ? $all[$key] : $default;
+    }
+
+    /**
+     * Update or create a setting value and immediately clear the cache.
      */
     public function set(string $key, mixed $value, string $group = 'general', string $type = 'string', ?User $actor = null): Setting
     {
@@ -28,7 +46,7 @@ class SettingService
             default => (string) $value,
         };
 
-        return Setting::updateOrCreate(
+        $setting = Setting::updateOrCreate(
             ['key' => $key],
             [
                 'group' => $group,
@@ -37,5 +55,14 @@ class SettingService
                 'updated_by' => $actor?->id,
             ]
         );
+
+        $this->clearCache();
+
+        return $setting;
+    }
+
+    public function clearCache(): void
+    {
+        Cache::forget(self::CACHE_KEY);
     }
 }

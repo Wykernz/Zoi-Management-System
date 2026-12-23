@@ -178,6 +178,7 @@ class ProductController extends Controller
                     if ($existing) {
                         $existing->update($payload);
                         $keptVariantIds[] = $existing->id;
+
                         continue;
                     }
                 }

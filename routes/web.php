@@ -8,6 +8,7 @@ use App\Http\Controllers\Customers\CustomerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\Deliveries\DeliveryController;
 use App\Http\Controllers\Fulfillment\FulfillmentController;
+use App\Http\Controllers\HomeController;
 use App\Http\Controllers\Orders\OrderController;
 use App\Http\Controllers\Payments\PaymentController;
 use App\Http\Controllers\Production\ProductionController;
@@ -16,11 +17,7 @@ use App\Http\Controllers\Settings\SettingController;
 use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/', function () {
-    return auth()->check()
-        ? redirect()->route('dashboard')
-        : redirect()->route('login');
-});
+Route::get('/', HomeController::class)->name('home');
 
 // Guest-only authentication routes
 Route::middleware('guest')->group(function () {

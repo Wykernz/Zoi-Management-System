@@ -9,8 +9,8 @@ use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Models\ProductVariant;
-use App\Models\Setting;
 use App\Models\User;
+use App\Services\SettingService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -119,7 +119,7 @@ class OrderManagementTest extends TestCase
         $this->assertCount(1, $orderImmediate->productionTasks);
 
         // Switch trigger to on_down_payment
-        Setting::where('key', 'production.auto_queue_trigger')->update(['value' => 'on_down_payment']);
+        app(SettingService::class)->set('production.auto_queue_trigger', 'on_down_payment', 'production', 'string');
 
         $this->actingAs($orderStaff)->post(route('orders.store'), [
             'customer_mode' => 'existing',

@@ -8,8 +8,8 @@ use App\Enums\OrderStatus;
 use App\Models\Delivery;
 use App\Models\Order;
 use App\Models\Role;
-use App\Models\Setting;
 use App\Models\User;
+use App\Services\SettingService;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -102,7 +102,7 @@ class DeliveryManagementTest extends TestCase
         $this->assertSame(DeliveryStatus::ReadyForDelivery, $delivery->fresh()->status);
 
         // Enforce full payment before handoff setting
-        Setting::where('key', 'delivery.require_full_payment')->update(['value' => 'true']);
+        app(SettingService::class)->set('delivery.require_full_payment', true, 'delivery', 'boolean');
 
         $this->actingAs($rider)->patch(route('deliveries.status', $delivery), [
             'status' => DeliveryStatus::Delivered->value,
