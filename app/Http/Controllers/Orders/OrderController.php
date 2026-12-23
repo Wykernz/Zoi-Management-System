@@ -225,11 +225,11 @@ class OrderController extends Controller
      */
     private function availableVariantsForSelect(): array
     {
-        return ProductVariant::with('product.category')
+        return ProductVariant::with('product')
             ->where('is_available', true)
             ->whereHas('product', fn ($q) => $q->where('is_archived', false)->where('is_available', true))
             ->get()
-            ->sortBy(fn (ProductVariant $v) => $v->product->category->name.' '.$v->product->name.' '.$v->name)
+            ->sortBy(fn (ProductVariant $v) => $v->product->name.' '.$v->name)
             ->map(fn (ProductVariant $v) => [
                 'id' => $v->id,
                 'label' => "{$v->product->name} — {$v->name} (₱".number_format((float) $v->price, 2).')',

@@ -2,7 +2,6 @@
 
 namespace Tests\Feature;
 
-use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\Product;
@@ -23,45 +22,28 @@ class CatalogAndCustomerTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_active_user_can_manage_categories(): void
+    public function test_removed_category_routes_return_404(): void
     {
         $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
 
-        $this->actingAs($admin)->get(route('categories.index'))->assertOk();
-        $this->actingAs($admin)->get(route('categories.create'))->assertOk();
-
-        $this->actingAs($admin)
-            ->post(route('categories.store'), [
-                'name' => 'Artisan Breads',
-                'description' => 'Fresh sourdough and brioche.',
-                'sort_order' => 10,
-                'is_active' => 1,
-            ])
-            ->assertRedirect(route('categories.index'));
-
-        $category = Category::where('slug', 'artisan-breads')->firstOrFail();
-        $this->assertTrue($category->is_active);
-
-        $this->actingAs($admin)->patch(route('categories.toggle-active', $category))->assertSessionHas('success');
-        $this->assertFalse($category->fresh()->is_active);
+        $this->actingAs($admin)->get('/categories')->assertNotFound();
+        $this->actingAs($admin)->get('/categories/create')->assertNotFound();
     }
 
     public function test_user_can_create_update_upload_image_and_archive_product_with_variants(): void
     {
         Storage::fake('public');
         $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
-        $category = Category::where('slug', 'cakes')->firstOrFail();
 
         $this->actingAs($admin)
             ->post(route('products.store'), [
-                'category_id' => $category->id,
                 'name' => 'Classic Basque Burnt Cheesecake',
                 'description' => 'Creamy caramelized cheesecake.',
                 'image' => UploadedFile::fake()->image('cheesecake.jpg'),
                 'is_available' => 1,
                 'variants' => [
-                    ['name' => '6-inch Round', 'sku' => 'bbc-6', 'price' => 950.00, 'is_available' => 1],
-                    ['name' => '8-inch Round', 'sku' => 'bbc-8', 'price' => 1550.00, 'is_available' => 1],
+                    ['name' => '6-inch Round', 'price' => 950.00, 'is_available' => 1],
+                    ['name' => '8-inch Round', 'price' => 1550.00, 'is_available' => 1],
                 ],
             ])
             ->assertRedirect();
@@ -76,13 +58,12 @@ class CatalogAndCustomerTest extends TestCase
 
         $this->actingAs($admin)
             ->put(route('products.update', $product), [
-                'category_id' => $category->id,
                 'name' => 'Classic Basque Burnt Cheesecake',
                 'description' => 'Updated recipe.',
                 'is_available' => 1,
                 'variants' => [
-                    ['id' => $firstVariant->id, 'name' => '6-inch Round', 'sku' => 'BBC-6', 'price' => 990.00, 'is_available' => 1],
-                    ['name' => 'Slice', 'sku' => 'BBC-SLICE', 'price' => 210.00, 'is_available' => 1],
+                    ['id' => $firstVariant->id, 'name' => '6-inch Round', 'price' => 990.00, 'is_available' => 1],
+                    ['name' => 'Slice', 'price' => 210.00, 'is_available' => 1],
                 ],
             ])
             ->assertRedirect(route('products.show', $product));
@@ -125,18 +106,12 @@ class CatalogAndCustomerTest extends TestCase
         $this->assertSoftDeleted('customers', ['id' => $customer->id]);
     }
 
-    public function test_user_can_delete_product_and_empty_category_safely(): void
+    public function test_user_can_delete_product_safely_while_preserving_past_orders(): void
     {
         $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
 
         $cake = Product::with('variants')->where('slug', 'signature-chocolate-moist-cake')->firstOrFail();
-        $cakeCategory = $cake->category;
         $variantIds = $cake->variants->pluck('id')->all();
-
-        $this->actingAs($admin)
-            ->delete(route('categories.destroy', $cakeCategory))
-            ->assertSessionHas('error');
-        $this->assertNotSoftDeleted('categories', ['id' => $cakeCategory->id]);
 
         $this->actingAs($admin)
             ->delete(route('products.destroy', $cake))
@@ -163,22 +138,5 @@ class CatalogAndCustomerTest extends TestCase
             ->firstOrFail();
         $this->assertNotNull($pastOrder->items->first()->product);
         $this->assertNotNull($pastOrder->items->first()->variant);
-
-        $emptyCategory = Category::create([
-            'name' => 'Seasonal Specials',
-            'slug' => 'seasonal-specials',
-            'is_active' => true,
-        ]);
-
-        $this->actingAs($admin)
-            ->delete(route('categories.destroy', $emptyCategory))
-            ->assertRedirect(route('categories.index'))
-            ->assertSessionHas('success');
-
-        $this->assertSoftDeleted('categories', ['id' => $emptyCategory->id]);
-        $this->assertDatabaseHas('activity_logs', [
-            'action' => 'category.deleted',
-            'subject_id' => $emptyCategory->id,
-        ]);
     }
 }

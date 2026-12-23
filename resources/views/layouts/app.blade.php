@@ -53,12 +53,6 @@
                     'pattern' => 'products.*',
                     'icon' => '<path d="M12 2a4 4 0 0 0-4 4c0 1.4.7 2.6 1.8 3.3L6 22h12l-3.8-12.7A4 4 0 0 0 16 6a4 4 0 0 0-4-4Z"/><path d="M6 16h12"/>',
                 ],
-                [
-                    'label' => 'Categories',
-                    'route' => 'categories.index',
-                    'pattern' => 'categories.*',
-                    'icon' => '<path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/>',
-                ],
             ],
         ],
         [

@@ -11,7 +11,7 @@
     </x-slot:actions>
 
     <x-card class="mb-6">
-        <form method="GET" action="{{ route('products.index') }}" class="grid gap-3 sm:grid-cols-4 sm:items-end">
+        <form method="GET" action="{{ route('products.index') }}" class="grid gap-3 sm:grid-cols-3 sm:items-end">
             <div class="sm:col-span-2">
                 <label for="search" class="block text-xs font-medium uppercase tracking-wider text-gray-500">Search</label>
                 <input
@@ -22,22 +22,6 @@
                     placeholder="Search product name or description..."
                     class="mt-1 block w-full rounded-lg border border-warm-border px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
                 >
-            </div>
-
-            <div>
-                <label for="category_id" class="block text-xs font-medium uppercase tracking-wider text-gray-500">Category</label>
-                <select
-                    id="category_id"
-                    name="category_id"
-                    class="mt-1 block w-full rounded-lg border border-warm-border bg-white px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
-                >
-                    <option value="">All Categories</option>
-                    @foreach ($categories as $category)
-                        <option value="{{ $category->id }}" @selected($categoryFilter === (string) $category->id)>
-                            {{ $category->name }}
-                        </option>
-                    @endforeach
-                </select>
             </div>
 
             <div>
@@ -54,7 +38,7 @@
                 </select>
             </div>
 
-            <div class="flex items-center gap-2 sm:col-span-4">
+            <div class="flex items-center gap-2 sm:col-span-3">
                 <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-dark">
                     Apply Filters
                 </button>
@@ -82,7 +66,7 @@
                             >
                         @else
                             <div class="flex h-full w-full items-center justify-center text-xs font-medium uppercase tracking-widest text-gray-400">
-                                {{ $product->category->name }}
+                                Zoi Menu
                             </div>
                         @endif
                     </div>
@@ -90,10 +74,7 @@
                     <div class="flex flex-1 flex-col p-5">
                         <div class="flex items-start justify-between gap-2">
                             <div>
-                                <p class="text-[11px] font-semibold uppercase tracking-wider text-gold-dark">
-                                    {{ $product->category->name }}
-                                </p>
-                                <a href="{{ route('products.show', $product) }}" class="mt-0.5 block text-base font-semibold text-gray-900 hover:text-forest">
+                                <a href="{{ route('products.show', $product) }}" class="block text-base font-semibold text-gray-900 hover:text-forest">
                                     {{ $product->name }}
                                 </a>
                             </div>

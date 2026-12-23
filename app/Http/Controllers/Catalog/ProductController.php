@@ -27,17 +27,15 @@ class ProductController extends Controller
         Gate::authorize('viewAny', Product::class);
 
         $search = trim((string) $request->string('search'));
-        $categoryFilter = (string) $request->string('category_id');
         $statusFilter = (string) $request->string('status', 'active');
 
-        $products = Product::with(['category', 'variants'])
+        $products = Product::with(['variants'])
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
                     $sub->where('name', 'like', "%{$search}%")
                         ->orWhere('description', 'like', "%{$search}%");
                 });
             })
-            ->when($categoryFilter !== '', fn ($q) => $q->where('category_id', (int) $categoryFilter))
             ->when($statusFilter === 'active', fn ($q) => $q->where('is_archived', false)->where('is_available', true))
             ->when($statusFilter === 'unavailable', fn ($q) => $q->where('is_archived', false)->where('is_available', false))
             ->when($statusFilter === 'archived', fn ($q) => $q->where('is_archived', true))
@@ -47,9 +45,7 @@ class ProductController extends Controller
 
         return view('products.index', [
             'products' => $products,
-            'categories' => Category::orderBy('sort_order')->orderBy('name')->get(),
             'search' => $search,
-            'categoryFilter' => $categoryFilter,
             'statusFilter' => $statusFilter,
         ]);
     }
@@ -58,9 +54,7 @@ class ProductController extends Controller
     {
         Gate::authorize('create', Product::class);
 
-        return view('products.create', [
-            'categories' => Category::active()->orderBy('sort_order')->orderBy('name')->get(),
-        ]);
+        return view('products.create');
     }
 
     public function store(StoreProductRequest $request): RedirectResponse
@@ -75,8 +69,13 @@ class ProductController extends Controller
                 $imagePath = Storage::disk('public')->putFile('products', $request->file('image'));
             }
 
+            $defaultCategory = Category::firstOrCreate(
+                ['slug' => 'menu'],
+                ['name' => 'Menu', 'is_active' => true, 'sort_order' => 1]
+            );
+
             $product = Product::create([
-                'category_id' => $validated['category_id'],
+                'category_id' => $defaultCategory->id,
                 'name' => $validated['name'],
                 'slug' => $this->generateUniqueSlug($validated['name']),
                 'description' => $validated['description'] ?? null,
@@ -113,7 +112,7 @@ class ProductController extends Controller
     {
         Gate::authorize('view', $product);
 
-        $product->load(['category', 'variants']);
+        $product->load(['variants']);
 
         return view('products.show', [
             'product' => $product,
@@ -128,7 +127,6 @@ class ProductController extends Controller
 
         return view('products.edit', [
             'product' => $product,
-            'categories' => Category::orderBy('sort_order')->orderBy('name')->get(),
         ]);
     }
 
@@ -147,7 +145,6 @@ class ProductController extends Controller
             }
 
             $product->update([
-                'category_id' => $validated['category_id'],
                 'name' => $validated['name'],
                 'slug' => $product->name !== $validated['name']
                     ? $this->generateUniqueSlug($validated['name'], $product->id)

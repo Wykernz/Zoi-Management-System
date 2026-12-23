@@ -30,34 +30,16 @@
                 @csrf
                 @method('PUT')
 
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label for="name" class="block text-sm font-medium text-gray-700">Product Name</label>
-                        <input
-                            id="name"
-                            name="name"
-                            type="text"
-                            value="{{ old('name', $product->name) }}"
-                            required
-                            class="mt-1 block w-full rounded-lg border border-warm-border px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
-                        >
-                    </div>
-
-                    <div>
-                        <label for="category_id" class="block text-sm font-medium text-gray-700">Category</label>
-                        <select
-                            id="category_id"
-                            name="category_id"
-                            required
-                            class="mt-1 block w-full rounded-lg border border-warm-border bg-white px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
-                        >
-                            @foreach ($categories as $category)
-                                <option value="{{ $category->id }}" @selected(old('category_id', $product->category_id) == $category->id)>
-                                    {{ $category->name }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </div>
+                <div>
+                    <label for="name" class="block text-sm font-medium text-gray-700">Product Name</label>
+                    <input
+                        id="name"
+                        name="name"
+                        type="text"
+                        value="{{ old('name', $product->name) }}"
+                        required
+                        class="mt-1 block w-full rounded-lg border border-warm-border px-3.5 py-2 text-sm focus:border-forest focus:outline-none focus:ring-2 focus:ring-forest/20"
+                    >
                 </div>
 
                 <div>

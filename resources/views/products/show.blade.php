@@ -53,7 +53,7 @@
             </div>
             <div class="space-y-3 p-5 text-sm">
                 <div class="flex items-center justify-between">
-                    <span class="text-xs font-semibold uppercase tracking-wider text-gold-dark">{{ $product->category->name }}</span>
+                    <span class="text-xs font-semibold uppercase tracking-wider text-muted">Status</span>
                     @if ($product->is_archived)
                         <x-status-badge label="Archived" classes="bg-gray-100 text-gray-700 border border-gray-200" />
                     @elseif ($product->is_available)
