@@ -31,4 +31,9 @@ class ProductPolicy
     {
         return $user->hasPermission('products.manage');
     }
+
+    public function delete(User $user, Product $product): bool
+    {
+        return $user->hasPermission('products.manage');
+    }
 }

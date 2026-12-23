@@ -127,6 +127,27 @@
                                     Edit
                                 </a>
                             @endcan
+                            @can('delete', $product)
+                                <x-confirm-modal
+                                    title="Delete Menu Product"
+                                    :message="'Delete ' . $product->name . ' and its variants from the menu? Past orders will keep their original records.'"
+                                >
+                                    <x-slot:trigger>
+                                        <button type="button" class="rounded-lg border border-rose-200 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-50">
+                                            Delete
+                                        </button>
+                                    </x-slot:trigger>
+                                    <x-slot:action>
+                                        <form method="POST" action="{{ route('products.destroy', $product) }}">
+                                            @csrf
+                                            @method('DELETE')
+                                            <button type="submit" class="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700">
+                                                Yes, Delete
+                                            </button>
+                                        </form>
+                                    </x-slot:action>
+                                </x-confirm-modal>
+                            @endcan
                         </div>
                     </div>
                 </div>

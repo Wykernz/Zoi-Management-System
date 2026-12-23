@@ -224,6 +224,29 @@ class ProductController extends Controller
         return back()->with('success', "Product \"{$product->name}\" has been ".($archiving ? 'archived' : 'restored').'.');
     }
 
+    public function destroy(Request $request, Product $product): RedirectResponse
+    {
+        Gate::authorize('delete', $product);
+
+        $productName = $product->name;
+
+        DB::transaction(function () use ($product, $request, $productName): void {
+            $product->variants()->get()->each->delete();
+            $product->delete();
+
+            $this->activityLog->log(
+                action: 'product.deleted',
+                subject: $product,
+                description: "Deleted menu product {$productName} and its variants (historical orders preserved).",
+                actor: $request->user(),
+            );
+        });
+
+        return redirect()
+            ->route('products.index')
+            ->with('success', "Product \"{$productName}\" has been deleted from the menu. Past orders remain intact.");
+    }
+
     private function generateUniqueSlug(string $name, ?int $ignoreId = null): string
     {
         $base = Str::slug($name) ?: 'product';

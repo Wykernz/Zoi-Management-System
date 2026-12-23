@@ -112,6 +112,27 @@ class CategoryController extends Controller
         return back()->with('success', "Category \"{$category->name}\" ".($newStatus ? 'activated' : 'deactivated').'.');
     }
 
+    public function destroy(Request $request, Category $category): RedirectResponse
+    {
+        if ($category->products()->exists()) {
+            return back()->with('error', "Cannot delete \"{$category->name}\" while it still has products. Move or delete those products first.");
+        }
+
+        $categoryName = $category->name;
+        $category->delete();
+
+        $this->activityLog->log(
+            action: 'category.deleted',
+            subject: $category,
+            description: "Deleted menu category {$categoryName}.",
+            actor: $request->user(),
+        );
+
+        return redirect()
+            ->route('categories.index')
+            ->with('success', "Category \"{$categoryName}\" has been deleted.");
+    }
+
     private function generateUniqueSlug(string $name, ?int $ignoreId = null): string
     {
         $base = Str::slug($name) ?: 'category';

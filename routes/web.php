@@ -45,6 +45,7 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::get('/{category}/edit', [CategoryController::class, 'edit'])->name('edit');
             Route::put('/{category}', [CategoryController::class, 'update'])->name('update');
             Route::patch('/{category}/toggle-active', [CategoryController::class, 'toggleActive'])->name('toggle-active');
+            Route::delete('/{category}', [CategoryController::class, 'destroy'])->name('destroy');
         });
     });
 
@@ -56,6 +57,7 @@ Route::middleware(['auth', 'active'])->group(function () {
             Route::get('/{product}/edit', [ProductController::class, 'edit'])->name('edit');
             Route::put('/{product}', [ProductController::class, 'update'])->name('update');
             Route::patch('/{product}/toggle-archive', [ProductController::class, 'toggleArchive'])->name('toggle-archive');
+            Route::delete('/{product}', [ProductController::class, 'destroy'])->name('destroy');
         });
         Route::get('/', [ProductController::class, 'index'])->middleware('permission:products.view')->name('index');
         Route::get('/{product}', [ProductController::class, 'show'])->middleware('permission:products.view')->name('show');

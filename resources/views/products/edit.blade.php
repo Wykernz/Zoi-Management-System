@@ -164,9 +164,9 @@
                                         type="button"
                                         @click="removeVariant(index)"
                                         x-show="variants.length > 1"
-                                        class="text-xs font-medium text-rose-600 hover:text-rose-800"
+                                        class="rounded-md border border-rose-200 bg-rose-50 px-2 py-1 text-xs font-medium text-rose-700 hover:bg-rose-100"
                                     >
-                                        Remove
+                                        Delete
                                     </button>
                                 </div>
                             </div>
@@ -184,5 +184,35 @@
                 </div>
             </form>
         </x-card>
+
+        @can('delete', $product)
+            <div class="mt-6 rounded-xl border border-rose-200 bg-rose-50/60 p-5">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                        <h3 class="text-sm font-semibold text-rose-900">Delete Menu Option</h3>
+                        <p class="mt-0.5 text-xs text-rose-700">Removes this product and its variants from new orders while keeping past order history safe.</p>
+                    </div>
+                    <x-confirm-modal
+                        title="Delete Menu Product"
+                        :message="'Delete ' . $product->name . ' and all its variants from the menu? Past orders will remain intact.'"
+                    >
+                        <x-slot:trigger>
+                            <button type="button" class="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700">
+                                Delete Product
+                            </button>
+                        </x-slot:trigger>
+                        <x-slot:action>
+                            <form method="POST" action="{{ route('products.destroy', $product) }}">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="rounded-lg bg-rose-600 px-4 py-2 text-sm font-medium text-white hover:bg-rose-700">
+                                    Yes, Delete
+                                </button>
+                            </form>
+                        </x-slot:action>
+                    </x-confirm-modal>
+                </div>
+            </div>
+        @endcan
     </div>
 </x-app-layout>

@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\Order;
 use App\Models\Product;
 use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
@@ -137,5 +138,72 @@ class CatalogAndCustomerTest extends TestCase
             ->assertRedirect(route('customers.index'));
 
         $this->assertSoftDeleted('customers', ['id' => $customer->id]);
+    }
+
+    public function test_admin_can_delete_product_and_empty_category_safely_while_non_admin_is_forbidden(): void
+    {
+        $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
+        $orderStaff = User::where('email', 'orders@zoi.test')->firstOrFail();
+
+        $cake = Product::with('variants')->where('slug', 'signature-chocolate-moist-cake')->firstOrFail();
+        $cakeCategory = $cake->category;
+        $variantIds = $cake->variants->pluck('id')->all();
+
+        // Non-admin staff forbidden from deleting products or categories
+        $this->actingAs($orderStaff)->delete(route('products.destroy', $cake))->assertForbidden();
+        $this->actingAs($orderStaff)->delete(route('categories.destroy', $cakeCategory))->assertForbidden();
+
+        // Cannot delete a category that still contains products
+        $this->actingAs($admin)
+            ->delete(route('categories.destroy', $cakeCategory))
+            ->assertSessionHas('error');
+        $this->assertNotSoftDeleted('categories', ['id' => $cakeCategory->id]);
+
+        // Deleting a product soft-deletes the product and its variants while keeping past orders intact
+        $this->actingAs($admin)
+            ->delete(route('products.destroy', $cake))
+            ->assertRedirect(route('products.index'))
+            ->assertSessionHas('success');
+
+        $this->assertSoftDeleted('products', ['id' => $cake->id]);
+        foreach ($variantIds as $variantId) {
+            $this->assertSoftDeleted('product_variants', ['id' => $variantId]);
+        }
+
+        $this->assertDatabaseHas('activity_logs', [
+            'action' => 'product.deleted',
+            'subject_id' => $cake->id,
+        ]);
+
+        // Deleted product no longer appears in the catalog listing (after clearing the redirect flash message)
+        $this->actingAs($admin)
+            ->get(route('products.index', ['search' => 'Signature Chocolate Moist Cake']))
+            ->assertOk()
+            ->assertSee('No products matched your filters.');
+
+        // Historical order referencing the deleted product still resolves cleanly
+        $pastOrder = Order::with('items.product', 'items.variant')
+            ->where('order_reference', 'ZOI-20261223-0002')
+            ->firstOrFail();
+        $this->assertNotNull($pastOrder->items->first()->product);
+        $this->assertNotNull($pastOrder->items->first()->variant);
+
+        // Deleting an empty category succeeds
+        $emptyCategory = Category::create([
+            'name' => 'Seasonal Specials',
+            'slug' => 'seasonal-specials',
+            'is_active' => true,
+        ]);
+
+        $this->actingAs($admin)
+            ->delete(route('categories.destroy', $emptyCategory))
+            ->assertRedirect(route('categories.index'))
+            ->assertSessionHas('success');
+
+        $this->assertSoftDeleted('categories', ['id' => $emptyCategory->id]);
+        $this->assertDatabaseHas('activity_logs', [
+            'action' => 'category.deleted',
+            'subject_id' => $emptyCategory->id,
+        ]);
     }
 }
