@@ -127,10 +127,10 @@
                         @foreach ($kitchenQueue as $task)
                             <div class="flex items-center justify-between gap-4 px-5 py-3.5 text-sm">
                                 <div class="min-w-0">
-                                    <p class="truncate font-medium text-gray-900">
+                                    <a href="{{ route('production.show', $task) }}" class="truncate font-medium text-gray-900 hover:text-forest hover:underline">
                                         {{ $task->orderItem->product_name_snapshot }}
                                         <span class="text-xs text-gray-500">({{ $task->orderItem->variant_name_snapshot }})</span>
-                                    </p>
+                                    </a>
                                     <p class="mt-0.5 text-xs text-gray-500">
                                         {{ $task->order->order_reference }} · Completed {{ $task->quantity_completed }}/{{ $task->quantity_required }}
                                         ({{ $task->remainingQuantity() }} left)

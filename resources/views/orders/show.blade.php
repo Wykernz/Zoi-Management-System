@@ -67,12 +67,18 @@
         <div class="rounded-xl border border-warm-border bg-white p-4 shadow-xs">
             <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Fulfillment / QC</p>
             <div class="mt-2"><x-status-badge :enum="$order->fulfillment_status" /></div>
+            @can('fulfillment.view')
+                <a href="{{ route('fulfillment.show', $order) }}" class="mt-2 inline-block text-xs font-medium text-forest hover:underline">Open QC →</a>
+            @endcan
         </div>
         <div class="rounded-xl border border-warm-border bg-white p-4 shadow-xs">
             <p class="text-[11px] font-semibold uppercase tracking-wider text-gray-500">Delivery / Pickup</p>
             <div class="mt-2">
                 @if ($order->delivery)
                     <x-status-badge :enum="$order->delivery->status" />
+                    @can('deliveries.view')
+                        <a href="{{ route('deliveries.show', $order->delivery) }}" class="mt-2 block text-xs font-medium text-forest hover:underline">Open {{ $order->fulfillment_type->label() }} →</a>
+                    @endcan
                 @else
                     <span class="text-xs text-gray-400">Not scheduled</span>
                 @endif

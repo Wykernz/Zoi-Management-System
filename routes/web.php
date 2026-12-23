@@ -6,8 +6,11 @@ use App\Http\Controllers\Catalog\CategoryController;
 use App\Http\Controllers\Catalog\ProductController;
 use App\Http\Controllers\Customers\CustomerController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\Deliveries\DeliveryController;
+use App\Http\Controllers\Fulfillment\FulfillmentController;
 use App\Http\Controllers\Orders\OrderController;
 use App\Http\Controllers\Payments\PaymentController;
+use App\Http\Controllers\Production\ProductionController;
 use App\Http\Controllers\Staff\StaffController;
 use Illuminate\Support\Facades\Route;
 
@@ -91,6 +94,34 @@ Route::middleware(['auth', 'active'])->group(function () {
     Route::prefix('payments')->name('payments.')->group(function () {
         Route::get('/', [PaymentController::class, 'index'])->middleware('permission:payments.view')->name('index');
         Route::patch('/{payment}/void', [PaymentController::class, 'void'])->middleware('permission:payments.void_or_refund')->name('void');
+    });
+
+    // Kitchen Production
+    Route::prefix('production')->name('production.')->middleware('permission:production.view')->group(function () {
+        Route::get('/', [ProductionController::class, 'index'])->name('index');
+        Route::get('/{task}', [ProductionController::class, 'show'])->name('show');
+        Route::patch('/{task}/assign', [ProductionController::class, 'assign'])->name('assign');
+        Route::patch('/{task}/progress', [ProductionController::class, 'recordProgress'])->name('progress');
+    });
+
+    // Fulfillment & Quality Checking (scoped bindings ensure item belongs to order)
+    Route::prefix('fulfillment')->name('fulfillment.')->middleware('permission:fulfillment.view')->scopeBindings()->group(function () {
+        Route::get('/', [FulfillmentController::class, 'index'])->name('index');
+        Route::get('/{order}', [FulfillmentController::class, 'show'])->name('show');
+        Route::post('/{order}/items/{item}/checks', [FulfillmentController::class, 'storeCheck'])
+            ->middleware('permission:fulfillment.verify')
+            ->name('checks.store');
+        Route::post('/{order}/items/{item}/exceptions', [FulfillmentController::class, 'approveException'])
+            ->middleware('permission:fulfillment.approve_exception')
+            ->name('exceptions.store');
+    });
+
+    // Delivery & Pickup
+    Route::prefix('deliveries')->name('deliveries.')->middleware('permission:deliveries.view')->group(function () {
+        Route::get('/', [DeliveryController::class, 'index'])->name('index');
+        Route::get('/{delivery}', [DeliveryController::class, 'show'])->name('show');
+        Route::patch('/{delivery}/assign', [DeliveryController::class, 'assign'])->name('assign');
+        Route::patch('/{delivery}/status', [DeliveryController::class, 'updateStatus'])->name('status');
     });
 
     // Administrator-only Staff & Role Management

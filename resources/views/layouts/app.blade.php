@@ -46,6 +46,27 @@
             'icon' => 'M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z',
         ],
         [
+            'label' => 'Kitchen',
+            'route' => 'production.index',
+            'pattern' => 'production.*',
+            'permission' => 'production.view',
+            'icon' => 'M17.657 18.657A8 8 0 016.343 7.343S7 9 9 10c0-2 .5-5 2.986-7C14 5 16.09 5.777 17.656 7.343A7.975 7.975 0 0120 13a7.975 7.975 0 01-2.343 5.657z',
+        ],
+        [
+            'label' => 'Fulfillment',
+            'route' => 'fulfillment.index',
+            'pattern' => 'fulfillment.*',
+            'permission' => 'fulfillment.view',
+            'icon' => 'M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z',
+        ],
+        [
+            'label' => 'Delivery',
+            'route' => 'deliveries.index',
+            'pattern' => 'deliveries.*',
+            'permission' => 'deliveries.view',
+            'icon' => 'M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0',
+        ],
+        [
             'label' => 'Staff & Roles',
             'route' => 'staff.index',
             'pattern' => 'staff.*',
