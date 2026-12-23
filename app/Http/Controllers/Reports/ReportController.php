@@ -29,9 +29,7 @@ class ReportController extends Controller
             'sales' => $this->reportService->salesSummary($range['from'], $range['to']),
             'unpaidOrders' => $this->reportService->unpaidOrders(),
             'products' => $this->reportService->productPerformance($range['from'], $range['to']),
-            'production' => $this->reportService->productionPerformance($range['from'], $range['to']),
-            'fulfillment' => $this->reportService->fulfillmentPerformance($range['from'], $range['to']),
-            'deliveries' => $this->reportService->deliveryPerformance($range['from'], $range['to']),
+            'fulfillment' => $this->reportService->fulfillmentChecklistPerformance($range['from'], $range['to']),
         ]);
     }
 
@@ -48,15 +46,13 @@ class ReportController extends Controller
             'sales' => $this->reportService->salesSummary($range['from'], $range['to']),
             'unpaidOrders' => $this->reportService->unpaidOrders(),
             'products' => $this->reportService->productPerformance($range['from'], $range['to']),
-            'production' => $this->reportService->productionPerformance($range['from'], $range['to']),
-            'fulfillment' => $this->reportService->fulfillmentPerformance($range['from'], $range['to']),
-            'deliveries' => $this->reportService->deliveryPerformance($range['from'], $range['to']),
+            'fulfillment' => $this->reportService->fulfillmentChecklistPerformance($range['from'], $range['to']),
         ]);
     }
 
     public function export(Request $request, string $type): StreamedResponse
     {
-        $allowedTypes = ['sales', 'unpaid', 'products', 'production', 'fulfillment', 'deliveries'];
+        $allowedTypes = ['sales', 'unpaid', 'products', 'fulfillment'];
         abort_unless(in_array($type, $allowedTypes, true), 404);
 
         $range = $this->reportService->resolveDateRange(
@@ -76,9 +72,7 @@ class ReportController extends Controller
                 'sales' => $this->writeSalesCsv($output, $range['from'], $range['to']),
                 'unpaid' => $this->writeUnpaidCsv($output),
                 'products' => $this->writeProductsCsv($output, $range['from'], $range['to']),
-                'production' => $this->writeProductionCsv($output, $range['from'], $range['to']),
                 'fulfillment' => $this->writeFulfillmentCsv($output, $range['from'], $range['to']),
-                'deliveries' => $this->writeDeliveriesCsv($output, $range['from'], $range['to']),
             };
 
             fclose($output);
@@ -103,7 +97,7 @@ class ReportController extends Controller
     /** @param resource $output */
     private function writeSalesCsv($output, $from, $to): void
     {
-        fputcsv($output, ['Order Reference', 'Date', 'Customer', 'Status', 'Payment Status', 'Subtotal (PHP)', 'Discount (PHP)', 'Delivery Fee (PHP)', 'Total (PHP)', 'Paid (PHP)', 'Balance (PHP)']);
+        fputcsv($output, ['Order Reference', 'Date', 'Customer', 'Fulfillment Method', 'Status', 'Payment Status', 'Subtotal (PHP)', 'Discount (PHP)', 'Delivery Fee (PHP)', 'Total (PHP)', 'Paid (PHP)', 'Balance (PHP)']);
 
         $orders = Order::with('customer')
             ->whereBetween('created_at', [$from, $to])
@@ -116,6 +110,7 @@ class ReportController extends Controller
                 $this->safeCell($order->order_reference),
                 $order->created_at->format('Y-m-d H:i'),
                 $this->safeCell($order->customer->name),
+                $order->fulfillment_type->label(),
                 $order->status->label(),
                 $order->payment_status->label(),
                 number_format((float) $order->subtotal_amount, 2, '.', ''),
@@ -165,49 +160,18 @@ class ReportController extends Controller
     }
 
     /** @param resource $output */
-    private function writeProductionCsv($output, $from, $to): void
-    {
-        fputcsv($output, ['Staff Member', 'Total Tasks', 'Completed Tasks', 'Units Completed', 'Units Rejected']);
-
-        foreach ($this->reportService->productionPerformance($from, $to)['by_staff'] as $row) {
-            fputcsv($output, [
-                $this->safeCell($row['staff_name']),
-                $row['tasks'],
-                $row['completed_tasks'],
-                $row['units_completed'],
-                $row['units_rejected'],
-            ]);
-        }
-    }
-
-    /** @param resource $output */
     private function writeFulfillmentCsv($output, $from, $to): void
     {
-        fputcsv($output, ['Staff Member', 'Checks Performed', 'Units Verified', 'Discrepancy Units', 'Approved Exceptions']);
+        fputcsv($output, ['Fulfillment Method', 'Total Orders', 'Completed', 'In Progress', 'Pending', 'Avg Checklist Progress (%)']);
 
-        foreach ($this->reportService->fulfillmentPerformance($from, $to)['by_staff'] as $row) {
+        foreach ($this->reportService->fulfillmentChecklistPerformance($from, $to)['by_method'] as $row) {
             fputcsv($output, [
-                $this->safeCell($row['staff_name']),
-                $row['checks'],
-                $row['verified'],
-                $row['discrepancies'],
-                $row['exceptions'],
-            ]);
-        }
-    }
-
-    /** @param resource $output */
-    private function writeDeliveriesCsv($output, $from, $to): void
-    {
-        fputcsv($output, ['Rider', 'Assigned Deliveries', 'Delivered', 'Failed', 'Pending']);
-
-        foreach ($this->reportService->deliveryPerformance($from, $to)['by_rider'] as $row) {
-            fputcsv($output, [
-                $this->safeCell($row['rider_name']),
-                $row['assigned'],
-                $row['delivered'],
-                $row['failed'],
+                $this->safeCell($row['method']),
+                $row['total'],
+                $row['completed'],
+                $row['in_progress'],
                 $row['pending'],
+                $row['avg_progress'],
             ]);
         }
     }

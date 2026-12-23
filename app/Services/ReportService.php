@@ -2,20 +2,14 @@
 
 namespace App\Services;
 
-use App\Enums\DeliveryStatus;
-use App\Enums\FulfillmentStatus;
 use App\Enums\FulfillmentType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentRecordStatus;
 use App\Enums\PaymentStatus;
 use App\Enums\PaymentType;
-use App\Enums\ProductionStatus;
-use App\Models\Delivery;
-use App\Models\FulfillmentCheck;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Payment;
-use App\Models\ProductionTask;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Support\Collection;
@@ -196,223 +190,116 @@ class ReportService
     }
 
     /**
-     * Kitchen production metrics for the date range.
+     * Fulfillment checklist completion metrics split by Delivery and Customer Pickup.
      *
      * @return array<string, mixed>
      */
-    public function productionPerformance(Carbon $from, Carbon $to): array
+    public function fulfillmentChecklistPerformance(Carbon $from, Carbon $to): array
     {
-        $tasks = ProductionTask::with('assignedUser:id,name')
-            ->where('status', '!=', ProductionStatus::Cancelled->value)
-            ->whereBetween('due_date', [$from->toDateString(), $to->toDateString()])
+        $orders = Order::with('fulfillmentSteps')
+            ->where('status', '!=', OrderStatus::Cancelled->value)
+            ->whereBetween('requested_date', [$from->toDateString(), $to->toDateString()])
             ->get();
 
-        $totalRequired = (int) $tasks->sum('quantity_required');
-        $totalCompleted = (int) $tasks->sum('quantity_completed');
-        $totalRejected = (int) $tasks->sum('quantity_rejected');
-        $attempted = $totalCompleted + $totalRejected;
+        $total = $orders->count();
+        $completed = $orders->where('status', OrderStatus::Completed)->count();
+        $inProgress = $orders->whereIn('status', [OrderStatus::Confirmed, OrderStatus::InProgress])->count();
+        $pending = $orders->whereIn('status', [OrderStatus::Draft, OrderStatus::Pending])->count();
 
-        $byStaff = $tasks
-            ->groupBy(fn (ProductionTask $t) => $t->assignedUser?->name ?? 'Unassigned')
-            ->map(fn (Collection $group, string $name) => [
-                'staff_name' => $name,
-                'tasks' => $group->count(),
-                'completed_tasks' => $group->where('status', ProductionStatus::Completed)->count(),
-                'units_completed' => (int) $group->sum('quantity_completed'),
-                'units_rejected' => (int) $group->sum('quantity_rejected'),
-            ])
-            ->sortByDesc('units_completed')
-            ->values()
-            ->all();
+        $deliveryOrders = $orders->where('fulfillment_type', FulfillmentType::Delivery);
+        $pickupOrders = $orders->where('fulfillment_type', FulfillmentType::Pickup);
+
+        $avgProgress = $total > 0
+            ? round((float) $orders->avg(fn (Order $o) => $o->fulfillmentProgressPercent()), 1)
+            : 0.0;
+
+        $byMethod = [
+            [
+                'method' => 'Delivery',
+                'total' => $deliveryOrders->count(),
+                'completed' => $deliveryOrders->where('status', OrderStatus::Completed)->count(),
+                'in_progress' => $deliveryOrders->whereIn('status', [OrderStatus::Confirmed, OrderStatus::InProgress])->count(),
+                'pending' => $deliveryOrders->whereIn('status', [OrderStatus::Draft, OrderStatus::Pending])->count(),
+                'avg_progress' => $deliveryOrders->count() > 0
+                    ? round((float) $deliveryOrders->avg(fn (Order $o) => $o->fulfillmentProgressPercent()), 1)
+                    : 0.0,
+            ],
+            [
+                'method' => 'Customer Pickup',
+                'total' => $pickupOrders->count(),
+                'completed' => $pickupOrders->where('status', OrderStatus::Completed)->count(),
+                'in_progress' => $pickupOrders->whereIn('status', [OrderStatus::Confirmed, OrderStatus::InProgress])->count(),
+                'pending' => $pickupOrders->whereIn('status', [OrderStatus::Draft, OrderStatus::Pending])->count(),
+                'avg_progress' => $pickupOrders->count() > 0
+                    ? round((float) $pickupOrders->avg(fn (Order $o) => $o->fulfillmentProgressPercent()), 1)
+                    : 0.0,
+            ],
+        ];
 
         return [
-            'total_tasks' => $tasks->count(),
-            'completed_tasks' => $tasks->where('status', ProductionStatus::Completed)->count(),
-            'open_tasks' => $tasks->where('status', '!=', ProductionStatus::Completed)->count(),
-            'total_required' => $totalRequired,
-            'total_completed' => $totalCompleted,
-            'total_rejected' => $totalRejected,
-            'rejection_rate_percent' => $attempted > 0 ? round(($totalRejected / $attempted) * 100, 1) : 0.0,
-            'by_staff' => $byStaff,
+            'total_orders' => $total,
+            'completed_orders' => $completed,
+            'in_progress_orders' => $inProgress,
+            'pending_orders' => $pending,
+            'delivery_count' => $deliveryOrders->count(),
+            'pickup_count' => $pickupOrders->count(),
+            'average_progress_percent' => $avgProgress,
+            'completion_rate_percent' => $total > 0 ? round(($completed / $total) * 100, 1) : 0.0,
+            'by_method' => $byMethod,
         ];
     }
 
     /**
-     * Independent fulfillment QC metrics for the date range.
-     *
-     * @return array<string, mixed>
-     */
-    public function fulfillmentPerformance(Carbon $from, Carbon $to): array
-    {
-        $checks = FulfillmentCheck::with('checker:id,name')
-            ->whereBetween('checked_at', [$from, $to])
-            ->get();
-
-        $verified = (int) $checks->sum('quantity_verified');
-        $missing = (int) $checks->sum('quantity_missing');
-        $damaged = (int) $checks->sum('quantity_damaged');
-        $rejected = (int) $checks->sum('quantity_rejected');
-        $inspectedTotal = $verified + $missing + $damaged + $rejected;
-
-        $byStaff = $checks
-            ->groupBy(fn (FulfillmentCheck $c) => $c->checker?->name ?? 'Unknown')
-            ->map(fn (Collection $group, string $name) => [
-                'staff_name' => $name,
-                'checks' => $group->count(),
-                'verified' => (int) $group->sum('quantity_verified'),
-                'discrepancies' => (int) $group->sum(fn (FulfillmentCheck $c) => $c->quantity_missing + $c->quantity_damaged + $c->quantity_rejected),
-                'exceptions' => $group->where('is_exception', true)->count(),
-            ])
-            ->sortByDesc('verified')
-            ->values()
-            ->all();
-
-        return [
-            'total_checks' => $checks->count(),
-            'total_verified' => $verified,
-            'total_missing' => $missing,
-            'total_damaged' => $damaged,
-            'total_rejected' => $rejected,
-            'exceptions_approved' => $checks->where('is_exception', true)->count(),
-            'discrepancy_checks' => $checks->filter(fn (FulfillmentCheck $c) => ($c->quantity_missing + $c->quantity_damaged + $c->quantity_rejected) > 0)->count(),
-            'pass_rate_percent' => $inspectedTotal > 0 ? round(($verified / $inspectedTotal) * 100, 1) : 100.0,
-            'by_staff' => $byStaff,
-        ];
-    }
-
-    /**
-     * Delivery & pickup completion metrics for the date range.
-     *
-     * @return array<string, mixed>
-     */
-    public function deliveryPerformance(Carbon $from, Carbon $to): array
-    {
-        $deliveries = Delivery::with(['assignedUser:id,name', 'confirmedBy:id,name'])
-            ->whereBetween('scheduled_date', [$from->toDateString(), $to->toDateString()])
-            ->where('status', '!=', DeliveryStatus::Cancelled->value)
-            ->get();
-
-        $delivered = $deliveries->where('status', DeliveryStatus::Delivered)->count();
-        $pickedUp = $deliveries->where('status', DeliveryStatus::PickedUp)->count();
-        $failed = $deliveries->where('status', DeliveryStatus::FailedDelivery)->count();
-        $completedTotal = $delivered + $pickedUp;
-        $attemptedOutcomes = $completedTotal + $failed;
-
-        $byRider = $deliveries
-            ->where('method', FulfillmentType::Delivery)
-            ->groupBy(fn (Delivery $d) => $d->assignedUser?->name ?? 'Unassigned')
-            ->map(fn (Collection $group, string $name) => [
-                'rider_name' => $name,
-                'assigned' => $group->count(),
-                'delivered' => $group->where('status', DeliveryStatus::Delivered)->count(),
-                'failed' => $group->where('status', DeliveryStatus::FailedDelivery)->count(),
-                'pending' => $group->whereNotIn('status', [DeliveryStatus::Delivered, DeliveryStatus::FailedDelivery])->count(),
-            ])
-            ->sortByDesc('delivered')
-            ->values()
-            ->all();
-
-        return [
-            'total' => $deliveries->count(),
-            'delivered' => $delivered,
-            'picked_up' => $pickedUp,
-            'failed' => $failed,
-            'in_progress' => $deliveries->whereNotIn('status', [DeliveryStatus::Delivered, DeliveryStatus::PickedUp, DeliveryStatus::FailedDelivery])->count(),
-            'pickup_count' => $deliveries->where('method', FulfillmentType::Pickup)->count(),
-            'delivery_count' => $deliveries->where('method', FulfillmentType::Delivery)->count(),
-            'success_rate_percent' => $attemptedOutcomes > 0 ? round(($completedTotal / $attemptedOutcomes) * 100, 1) : 100.0,
-            'by_rider' => $byRider,
-        ];
-    }
-
-    /**
-     * Build strictly role-filtered data for the main dashboard.
+     * Build dashboard analytics, KPIs, and recent activity without role/staff/kitchen clutter.
      *
      * @return array<string, mixed>
      */
     public function dashboardData(User $user): array
     {
-        $stats = [];
-        $salesTrend14d = [];
-        $trendMax = 1.0;
+        $unpaidOrders = $this->unpaidOrders();
+        $summary14d = $this->salesSummary(now()->copy()->subDays(13)->startOfDay(), now()->copy()->endOfDay());
+        $fulfillmentMonth = $this->fulfillmentChecklistPerformance(now()->copy()->startOfMonth(), now()->copy()->endOfMonth());
 
-        if ($user->hasPermission('orders.view')) {
-            $stats['total_orders'] = Order::where('status', '!=', OrderStatus::Cancelled->value)->count();
-            $stats['pending_orders'] = Order::whereIn('status', [OrderStatus::Draft->value, OrderStatus::Pending->value])->count();
-            $stats['in_progress_orders'] = Order::whereIn('status', [OrderStatus::Confirmed->value, OrderStatus::InProgress->value])->count();
-            $stats['completed_orders'] = Order::where('status', OrderStatus::Completed->value)->count();
-        }
+        $deliveryCount = Order::where('status', '!=', OrderStatus::Cancelled->value)
+            ->where('fulfillment_type', FulfillmentType::Delivery->value)
+            ->count();
+        $pickupCount = Order::where('status', '!=', OrderStatus::Cancelled->value)
+            ->where('fulfillment_type', FulfillmentType::Pickup->value)
+            ->count();
 
-        if ($user->hasPermission('payments.view')) {
-            $stats['sales_today'] = round((float) Order::where('status', '!=', OrderStatus::Cancelled->value)
+        $stats = [
+            'total_orders' => Order::where('status', '!=', OrderStatus::Cancelled->value)->count(),
+            'pending_orders' => Order::whereIn('status', [OrderStatus::Draft->value, OrderStatus::Pending->value])->count(),
+            'in_progress_orders' => Order::whereIn('status', [OrderStatus::Confirmed->value, OrderStatus::InProgress->value])->count(),
+            'completed_orders' => Order::where('status', OrderStatus::Completed->value)->count(),
+            'sales_today' => round((float) Order::where('status', '!=', OrderStatus::Cancelled->value)
                 ->whereDate('created_at', now()->toDateString())
-                ->sum('total_amount'), 2);
-
-            $stats['sales_this_month'] = round((float) Order::where('status', '!=', OrderStatus::Cancelled->value)
+                ->sum('total_amount'), 2),
+            'sales_this_month' => round((float) Order::where('status', '!=', OrderStatus::Cancelled->value)
                 ->whereMonth('created_at', now()->month)
                 ->whereYear('created_at', now()->year)
-                ->sum('total_amount'), 2);
-
-            $unpaidOrders = $this->unpaidOrders();
-            $stats['unpaid_or_partial_orders'] = $unpaidOrders->count();
-            $stats['unpaid_balance_total'] = round((float) $unpaidOrders->sum(fn (Order $o) => $o->remainingBalance()), 2);
-
-            $summary14d = $this->salesSummary(now()->copy()->subDays(13)->startOfDay(), now()->copy()->endOfDay());
-            $salesTrend14d = $summary14d['trend'];
-            $trendMax = $summary14d['trend_max'];
-        }
-
-        if ($user->hasPermission('production.view')) {
-            $stats['active_production_tasks'] = ProductionTask::whereNotIn('status', [
-                ProductionStatus::Completed->value,
-                ProductionStatus::Cancelled->value,
-            ])->count();
-        }
-
-        if ($user->hasPermission('fulfillment.view')) {
-            $stats['awaiting_fulfillment'] = Order::whereIn('status', [OrderStatus::Confirmed->value, OrderStatus::InProgress->value])
-                ->whereIn('fulfillment_status', [FulfillmentStatus::Pending->value, FulfillmentStatus::PartiallyFulfilled->value])
-                ->count();
-        }
-
-        if ($user->hasPermission('deliveries.view')) {
-            $deliveryQuery = Delivery::whereNotIn('status', [
-                DeliveryStatus::Delivered->value,
-                DeliveryStatus::PickedUp->value,
-                DeliveryStatus::Cancelled->value,
-            ]);
-
-            if (! $user->isAdmin() && ! $user->hasPermission('deliveries.assign')) {
-                $deliveryQuery->where('assigned_to', $user->id);
-            }
-
-            $stats['active_deliveries'] = $deliveryQuery->count();
-        }
+                ->sum('total_amount'), 2),
+            'unpaid_or_partial_orders' => $unpaidOrders->count(),
+            'unpaid_balance_total' => round((float) $unpaidOrders->sum(fn (Order $o) => $o->remainingBalance()), 2),
+            'delivery_orders' => $deliveryCount,
+            'pickup_orders' => $pickupCount,
+        ];
 
         return [
             'stats' => $stats,
-            'salesTrend14d' => $salesTrend14d,
-            'trendMax' => $trendMax,
-            'recentOrders' => $user->hasPermission('orders.view')
-                ? Order::with(['customer', 'delivery'])->latest()->limit(6)->get()
-                : collect(),
-            'recentTransactions' => $user->hasPermission('payments.view')
-                ? Payment::with(['order.customer', 'recordedBy'])
-                    ->where('status', PaymentRecordStatus::Posted->value)
-                    ->latest('paid_at')
-                    ->limit(5)
-                    ->get()
-                : collect(),
-            'popularProducts' => $user->hasPermission('orders.view')
-                ? $this->productPerformance(now()->copy()->startOfMonth(), now()->copy()->endOfMonth(), 5)
-                : collect(),
-            'kitchenQueue' => $user->hasPermission('production.view')
-                ? ProductionTask::with(['order', 'orderItem', 'assignedUser'])
-                    ->whereNotIn('status', [ProductionStatus::Completed->value, ProductionStatus::Cancelled->value])
-                    ->orderBy('due_date')
-                    ->limit(5)
-                    ->get()
-                : collect(),
+            'salesTrend14d' => $summary14d['trend'],
+            'trendMax' => $summary14d['trend_max'],
+            'fulfillmentSummary' => $fulfillmentMonth,
+            'recentOrders' => Order::with(['customer', 'delivery', 'fulfillmentSteps'])
+                ->latest()
+                ->limit(6)
+                ->get(),
+            'recentTransactions' => Payment::with(['order.customer'])
+                ->where('status', PaymentRecordStatus::Posted->value)
+                ->latest('paid_at')
+                ->limit(5)
+                ->get(),
+            'popularProducts' => $this->productPerformance(now()->copy()->startOfMonth(), now()->copy()->endOfMonth(), 5),
         ];
     }
 }

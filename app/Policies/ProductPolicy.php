@@ -9,31 +9,31 @@ class ProductPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('products.view');
+        return (bool) $user->is_active;
     }
 
     public function view(User $user, Product $product): bool
     {
-        return $user->hasPermission('products.view');
+        return (bool) $user->is_active;
     }
 
     public function create(User $user): bool
     {
-        return $user->hasPermission('products.manage');
+        return (bool) $user->is_active;
     }
 
     public function update(User $user, Product $product): bool
     {
-        return $user->hasPermission('products.manage');
+        return (bool) $user->is_active;
     }
 
     public function archive(User $user, Product $product): bool
     {
-        return $user->hasPermission('products.manage');
+        return (bool) $user->is_active;
     }
 
     public function delete(User $user, Product $product): bool
     {
-        return $user->hasPermission('products.manage');
+        return (bool) $user->is_active;
     }
 }

@@ -8,7 +8,7 @@ class StoreProductRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user()?->hasPermission('products.manage') ?? false;
+        return (bool) ($this->user()?->is_active ?? false);
     }
 
     /**

@@ -16,8 +16,6 @@ use Illuminate\Validation\ValidationException;
 class PaymentService
 {
     public function __construct(
-        private readonly SettingService $settings,
-        private readonly OrderService $orderService,
         private readonly ActivityLogService $activityLog,
     ) {}
 
@@ -49,12 +47,6 @@ class PaymentService
             }
 
             if ($paymentType === PaymentType::Refund) {
-                if (! $actor->hasPermission('payments.void_or_refund')) {
-                    throw ValidationException::withMessages([
-                        'payment_type' => 'Only authorized administrators can issue refunds.',
-                    ]);
-                }
-
                 $netPaid = (float) $lockedOrder->amount_paid;
                 if ($amount > $netPaid) {
                     throw ValidationException::withMessages([
@@ -90,16 +82,6 @@ class PaymentService
             ]);
 
             $this->recalculateOrderPaymentTotals($lockedOrder);
-
-            // If kitchen auto-queue waits for down payment, queue tasks as soon as funds arrive
-            $trigger = (string) $this->settings->get('production.auto_queue_trigger', 'on_confirmation');
-            if (
-                $trigger === 'on_down_payment'
-                && $lockedOrder->status === OrderStatus::Confirmed
-                && (float) $lockedOrder->amount_paid > 0
-            ) {
-                $this->orderService->ensureProductionTasksQueued($lockedOrder);
-            }
 
             $action = $paymentType === PaymentType::Refund ? 'payment.refunded' : 'payment.recorded';
             $this->activityLog->log(

@@ -7,12 +7,9 @@ use App\Enums\FulfillmentStatus;
 use App\Enums\FulfillmentType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
-use App\Enums\ProductionStatus;
 use App\Models\Customer;
 use App\Models\Delivery;
 use App\Models\Order;
-use App\Models\ProductionTask;
-use App\Models\ProductionUpdate;
 use App\Models\ProductVariant;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +20,7 @@ class OrderService
     public function __construct(
         private readonly SettingService $settings,
         private readonly ActivityLogService $activityLog,
+        private readonly OrderFulfillmentChecklistService $checklistService,
     ) {}
 
     /**
@@ -85,6 +83,8 @@ class OrderService
                 'status' => DeliveryStatus::AwaitingFulfillment,
             ]);
 
+            $this->checklistService->syncStepsForOrder($order, $actor);
+
             $this->activityLog->log(
                 action: 'order.created',
                 subject: $order,
@@ -102,7 +102,7 @@ class OrderService
                 $order = $this->confirmOrder($order, $actor);
             }
 
-            return $order->fresh(['customer', 'items', 'delivery', 'productionTasks']);
+            return $order->fresh(['customer', 'items', 'delivery', 'fulfillmentSteps']);
         });
     }
 
@@ -129,21 +129,15 @@ class OrderService
                 'confirmed_at' => now(),
             ]);
 
-            $trigger = (string) $this->settings->get('production.auto_queue_trigger', 'on_confirmation');
-            $shouldQueue = $trigger === 'on_confirmation'
-                || ($trigger === 'on_down_payment' && (float) $lockedOrder->amount_paid > 0);
-
-            $queuedCount = 0;
-            if ($shouldQueue) {
-                $queuedCount = $this->ensureProductionTasksQueued($lockedOrder);
-            }
+            $this->checklistService->syncStepsForOrder($lockedOrder, $actor);
+            $this->checklistService->markStepCompletedIfExists($lockedOrder, 'order_verified', $actor);
 
             $this->activityLog->log(
                 action: 'order.confirmed',
                 subject: $lockedOrder,
-                description: "Confirmed order {$lockedOrder->order_reference}".($queuedCount > 0 ? " and queued {$queuedCount} kitchen task(s)." : '.'),
+                description: "Confirmed order {$lockedOrder->order_reference} and initialized fulfillment checklist.",
                 oldValues: ['status' => $oldStatus],
-                newValues: ['status' => OrderStatus::Confirmed->value, 'queued_tasks' => $queuedCount],
+                newValues: ['status' => OrderStatus::Confirmed->value],
                 actor: $actor,
             );
 
@@ -161,7 +155,7 @@ class OrderService
     {
         return DB::transaction(function () use ($order, $data, $actor): Order {
             /** @var Order $lockedOrder */
-            $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->with(['items', 'delivery', 'productionTasks'])->firstOrFail();
+            $lockedOrder = Order::whereKey($order->id)->lockForUpdate()->with(['items', 'delivery'])->firstOrFail();
 
             if (in_array($lockedOrder->status, [OrderStatus::Completed, OrderStatus::Cancelled], true)) {
                 throw ValidationException::withMessages([
@@ -238,10 +232,7 @@ class OrderService
                 ]);
             }
 
-            // Sync due dates for open production tasks if requested date changed
-            $lockedOrder->productionTasks()
-                ->whereNotIn('status', [ProductionStatus::Completed->value, ProductionStatus::Cancelled->value])
-                ->update(['due_date' => $data['requested_date']]);
+            $this->checklistService->syncStepsForOrder($lockedOrder, $actor);
 
             $this->activityLog->log(
                 action: 'order.updated',
@@ -256,7 +247,7 @@ class OrderService
                 actor: $actor,
             );
 
-            return $lockedOrder->fresh(['customer', 'items', 'delivery', 'productionTasks']);
+            return $lockedOrder->fresh(['customer', 'items', 'delivery', 'fulfillmentSteps']);
         });
     }
 
@@ -269,7 +260,7 @@ class OrderService
             /** @var Order $lockedOrder */
             $lockedOrder = Order::whereKey($order->id)
                 ->lockForUpdate()
-                ->with(['productionTasks', 'delivery'])
+                ->with(['delivery'])
                 ->firstOrFail();
 
             if (in_array($lockedOrder->status, [OrderStatus::Completed, OrderStatus::Cancelled], true)) {
@@ -286,27 +277,6 @@ class OrderService
                 'cancelled_at' => now(),
                 'cancellation_reason' => $reason,
             ]);
-
-            foreach ($lockedOrder->productionTasks as $task) {
-                if ($task->status !== ProductionStatus::Cancelled) {
-                    $prevStatus = $task->status;
-                    $task->update([
-                        'status' => ProductionStatus::Cancelled,
-                        'remarks' => trim(($task->remarks ? $task->remarks."\n" : '')."Order cancelled: {$reason}"),
-                    ]);
-
-                    ProductionUpdate::create([
-                        'production_task_id' => $task->id,
-                        'user_id' => $actor->id,
-                        'previous_status' => $prevStatus,
-                        'new_status' => ProductionStatus::Cancelled,
-                        'quantity_started_delta' => 0,
-                        'quantity_completed_delta' => 0,
-                        'quantity_rejected_delta' => 0,
-                        'remarks' => "Order cancelled: {$reason}",
-                    ]);
-                }
-            }
 
             if ($lockedOrder->delivery && $lockedOrder->delivery->status !== DeliveryStatus::Cancelled) {
                 $lockedOrder->delivery->update([
@@ -326,36 +296,6 @@ class OrderService
 
             return $lockedOrder;
         });
-    }
-
-    /**
-     * Create one ProductionTask per OrderItem if not already queued (idempotent).
-     */
-    public function ensureProductionTasksQueued(Order $order): int
-    {
-        $order->loadMissing('items');
-        $created = 0;
-
-        foreach ($order->items as $item) {
-            $task = ProductionTask::firstOrCreate(
-                ['order_item_id' => $item->id],
-                [
-                    'order_id' => $order->id,
-                    'status' => ProductionStatus::Queued,
-                    'quantity_required' => $item->quantity,
-                    'quantity_started' => 0,
-                    'quantity_completed' => 0,
-                    'quantity_rejected' => 0,
-                    'due_date' => $order->requested_date,
-                ]
-            );
-
-            if ($task->wasRecentlyCreated) {
-                $created++;
-            }
-        }
-
-        return $created;
     }
 
     /**
@@ -454,12 +394,6 @@ class OrderService
             return;
         }
 
-        if (! $actor->hasPermission('orders.apply_discount')) {
-            throw ValidationException::withMessages([
-                'discount_amount' => 'You do not have permission to apply discounts.',
-            ]);
-        }
-
         if ($discountAmount > $subtotal) {
             throw ValidationException::withMessages([
                 'discount_amount' => 'Discount cannot exceed the order subtotal.',
@@ -470,17 +404,6 @@ class OrderService
             throw ValidationException::withMessages([
                 'discount_reason' => 'Please provide a brief reason for applying a discount.',
             ]);
-        }
-
-        if (! $actor->isAdmin()) {
-            $maxPercent = (int) $this->settings->get('orders.order_staff_max_discount_percent', 10);
-            $maxAllowed = round($subtotal * ($maxPercent / 100), 2);
-
-            if ($discountAmount > $maxAllowed) {
-                throw ValidationException::withMessages([
-                    'discount_amount' => "Order Staff discounts are limited to {$maxPercent}% (max ₱".number_format($maxAllowed, 2).'). Ask an Administrator for larger discounts.',
-                ]);
-            }
         }
     }
 }

@@ -11,16 +11,7 @@ class StorePaymentRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        $user = $this->user();
-        if (! $user) {
-            return false;
-        }
-
-        if ($this->input('payment_type') === PaymentType::Refund->value) {
-            return $user->hasPermission('payments.void_or_refund');
-        }
-
-        return $user->hasPermission('payments.record');
+        return (bool) ($this->user()?->is_active ?? false);
     }
 
     /**

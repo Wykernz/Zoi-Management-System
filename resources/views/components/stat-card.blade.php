@@ -1,24 +1,62 @@
 @props([
     'label',
     'value',
-    'hint' => null,
-    'accent' => 'forest',
+    'subtext' => null,
+    'href' => null,
+    'tone' => 'sage', // sage | gold | blush | sky
+    'rawNumber' => null,
+    'prefix' => '',
+    'suffix' => '',
+    'decimals' => 0,
+    'delayClass' => '',
 ])
 
 @php
-    $accentStyles = match ($accent) {
-        'gold' => 'border-l-gold',
-        'amber' => 'border-l-amber-500',
-        'emerald' => 'border-l-emerald-600',
-        'rose' => 'border-l-rose-500',
-        default => 'border-l-forest',
+    $iconBg = match($tone) {
+        'gold' => 'bg-gold-light text-gold',
+        'blush' => 'bg-blush text-rose-600',
+        'sky' => 'bg-sky-soft text-sky-700',
+        default => 'bg-sage-50 text-forest',
+    };
+    $accentBorder = match($tone) {
+        'gold' => 'hover:border-amber-200',
+        'blush' => 'hover:border-rose-200',
+        'sky' => 'hover:border-sky-200',
+        default => 'hover:border-sage-200',
     };
 @endphp
 
-<div class="rounded-xl border border-warm-border border-l-4 {{ $accentStyles }} bg-white p-5 shadow-xs">
-    <p class="text-xs font-medium uppercase tracking-wider text-gray-500">{{ $label }}</p>
-    <p class="mt-2 text-2xl font-semibold tracking-tight text-gray-900">{{ $value }}</p>
-    @if ($hint)
-        <p class="mt-1 text-xs text-gray-500">{{ $hint }}</p>
+@if ($href)
+    <a href="{{ $href }}" class="group zoi-card zoi-card-hover block rounded-2xl p-5 {{ $accentBorder }} {{ $delayClass }}">
+@else
+    <div class="zoi-card zoi-card-hover rounded-2xl p-5 {{ $accentBorder }} {{ $delayClass }}">
+@endif
+    <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+            <p class="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{{ $label }}</p>
+            @if ($rawNumber !== null)
+                <p
+                    class="mt-2 truncate text-2xl font-bold tracking-tight text-ink sm:text-[26px]"
+                    x-data="countUp({{ (float) $rawNumber }}, @js($prefix), @js($suffix), {{ (int) $decimals }})"
+                    x-text="display"
+                >{{ $value }}</p>
+            @else
+                <p class="mt-2 truncate text-2xl font-bold tracking-tight text-ink sm:text-[26px]">{{ $value }}</p>
+            @endif
+        </div>
+        @isset($icon)
+            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl {{ $iconBg }} transition-transform duration-200 group-hover:scale-105">
+                {{ $icon }}
+            </div>
+        @endisset
+    </div>
+    @if ($subtext)
+        <p class="mt-2.5 flex items-center gap-1.5 text-xs text-muted">
+            {{ $subtext }}
+        </p>
     @endif
-</div>
+@if ($href)
+    </a>
+@else
+    </div>
+@endif

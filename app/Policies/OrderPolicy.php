@@ -10,66 +10,40 @@ class OrderPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('orders.view');
+        return (bool) $user->is_active;
     }
 
     public function view(User $user, Order $order): bool
     {
-        if ($user->hasPermission('orders.view')) {
-            return true;
-        }
-
-        // Delivery staff can inspect only orders assigned to them
-        if ($user->hasPermission('deliveries.view') && $order->delivery()->where('assigned_to', $user->id)->exists()) {
-            return true;
-        }
-
-        return false;
+        return (bool) $user->is_active;
     }
 
     public function create(User $user): bool
     {
-        return $user->hasPermission('orders.create');
+        return (bool) $user->is_active;
     }
 
     public function update(User $user, Order $order): bool
     {
-        if (in_array($order->status, [OrderStatus::Completed, OrderStatus::Cancelled], true)) {
-            return false;
-        }
-
-        if (in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true)) {
-            return $user->hasPermission('orders.update_pending') || $user->hasPermission('orders.update_confirmed');
-        }
-
-        return $user->hasPermission('orders.update_confirmed');
+        return (bool) $user->is_active
+            && ! in_array($order->status, [OrderStatus::Completed, OrderStatus::Cancelled], true);
     }
 
     public function confirm(User $user, Order $order): bool
     {
-        return in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true)
-            && $user->hasPermission('orders.confirm');
+        return (bool) $user->is_active
+            && in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true);
     }
 
     public function applyDiscount(User $user, Order $order): bool
     {
-        if (in_array($order->status, [OrderStatus::Completed, OrderStatus::Cancelled], true)) {
-            return false;
-        }
-
-        return $user->hasPermission('orders.apply_discount');
+        return (bool) $user->is_active
+            && ! in_array($order->status, [OrderStatus::Completed, OrderStatus::Cancelled], true);
     }
 
     public function cancel(User $user, Order $order): bool
     {
-        if (in_array($order->status, [OrderStatus::Completed, OrderStatus::Cancelled], true)) {
-            return false;
-        }
-
-        if (in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true)) {
-            return $user->hasPermission('orders.cancel_pending') || $user->hasPermission('orders.cancel_any');
-        }
-
-        return $user->hasPermission('orders.cancel_any');
+        return (bool) $user->is_active
+            && ! in_array($order->status, [OrderStatus::Completed, OrderStatus::Cancelled], true);
     }
 }

@@ -1,31 +1,25 @@
-@if (session('success'))
-    <div x-data="{ open: true }" x-show="open" class="mb-5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
-        <span>{{ session('success') }}</span>
-        <button type="button" @click="open = false" class="text-emerald-700 hover:text-emerald-900" aria-label="Dismiss">&times;</button>
-    </div>
-@endif
+@props(['type' => 'success', 'message' => null])
 
-@if (session('status'))
-    <div x-data="{ open: true }" x-show="open" class="mb-5 flex items-center justify-between gap-3 rounded-xl border border-warm-border bg-forest-soft px-4 py-3 text-sm text-forest">
-        <span>{{ session('status') }}</span>
-        <button type="button" @click="open = false" class="text-forest hover:text-forest-dark" aria-label="Dismiss">&times;</button>
-    </div>
-@endif
+@php
+    $styles = match($type) {
+        'error', 'danger' => 'bg-rose-50/90 border-rose-200 text-rose-800',
+        'warning' => 'bg-amber-50/90 border-amber-200 text-amber-800',
+        'info' => 'bg-sky-50/90 border-sky-200 text-sky-800',
+        default => 'bg-sage-50/90 border-sage-200 text-forest',
+    };
+@endphp
 
-@if (session('error'))
-    <div x-data="{ open: true }" x-show="open" class="mb-5 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-        <span>{{ session('error') }}</span>
-        <button type="button" @click="open = false" class="text-rose-700 hover:text-rose-900" aria-label="Dismiss">&times;</button>
-    </div>
-@endif
-
-@if ($errors->any())
-    <div class="mb-5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900">
-        <p class="font-semibold">Please fix the following errors:</p>
-        <ul class="mt-1 list-disc space-y-0.5 pl-5">
-            @foreach ($errors->all() as $error)
-                <li>{{ $error }}</li>
-            @endforeach
-        </ul>
+@if ($message || $slot->isNotEmpty())
+    <div {{ $attributes->merge(['class' => "mb-4 flex items-start justify-between gap-3 rounded-2xl border px-4 py-3 text-sm {$styles} zoi-page-enter"]) }} role="alert">
+        <div class="flex items-start gap-2.5">
+            @if ($type === 'error' || $type === 'danger')
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-rose-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 8v4m0 4h.01"/></svg>
+            @elseif ($type === 'warning')
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-amber-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4m0 4h.01"/></svg>
+            @else
+                <svg class="mt-0.5 h-4 w-4 shrink-0 text-forest" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>
+            @endif
+            <div class="font-medium">{{ $message ?? $slot }}</div>
+        </div>
     </div>
 @endif

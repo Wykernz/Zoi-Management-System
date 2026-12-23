@@ -54,7 +54,7 @@
         @method('PUT')
 
         <div class="space-y-6 lg:col-span-2">
-            <x-card title="Order Items" :subtitle="$canEditItems ? 'Draft and pending orders can update line items.' : 'Items are locked after confirmation to protect kitchen production records.'">
+            <x-card title="Order Items" :subtitle="$canEditItems ? 'Draft and pending orders can update line items.' : 'Items are locked after confirmation to preserve historical accuracy.'">
                 @if ($canEditItems)
                     <x-slot:header>
                         <button
@@ -205,13 +205,11 @@
                         <span class="font-medium text-gray-900" x-text="formatMoney(subtotal)"></span>
                     </div>
 
-                    @can('orders.apply_discount')
-                        <div class="border-t border-warm-border pt-3">
-                            <label class="block text-xs font-medium text-gray-600">Discount (₱)</label>
-                            <input name="discount_amount" type="number" step="0.01" min="0" x-model="discountAmount" class="mt-1 block w-full rounded-lg border border-warm-border px-3 py-1.5 text-sm">
-                            <input name="discount_reason" type="text" value="{{ old('discount_reason', $order->discount_reason) }}" placeholder="Reason" class="mt-2 block w-full rounded-lg border border-warm-border px-3 py-1.5 text-xs">
-                        </div>
-                    @endcan
+                    <div class="border-t border-warm-border pt-3">
+                        <label class="block text-xs font-medium text-gray-600">Discount (₱)</label>
+                        <input name="discount_amount" type="number" step="0.01" min="0" x-model="discountAmount" class="mt-1 block w-full rounded-xl border border-warm-border px-3 py-1.5 text-sm">
+                        <input name="discount_reason" type="text" value="{{ old('discount_reason', $order->discount_reason) }}" placeholder="Reason" class="mt-2 block w-full rounded-xl border border-warm-border px-3 py-1.5 text-xs">
+                    </div>
 
                     <div x-show="fulfillmentType === 'delivery'" x-cloak class="border-t border-warm-border pt-3">
                         <label class="block text-xs font-medium text-gray-600">Delivery Fee (₱)</label>

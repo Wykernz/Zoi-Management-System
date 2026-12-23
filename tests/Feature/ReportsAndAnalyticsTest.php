@@ -17,18 +17,7 @@ class ReportsAndAnalyticsTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_non_admin_staff_cannot_access_reports_or_exports(): void
-    {
-        foreach (['orders@zoi.test', 'kitchen@zoi.test', 'fulfillment@zoi.test', 'delivery@zoi.test'] as $email) {
-            $user = User::where('email', $email)->firstOrFail();
-
-            $this->actingAs($user)->get(route('reports.index'))->assertForbidden();
-            $this->actingAs($user)->get(route('reports.print'))->assertForbidden();
-            $this->actingAs($user)->get(route('reports.export', ['type' => 'sales']))->assertForbidden();
-        }
-    }
-
-    public function test_admin_can_view_reports_across_all_periods_and_print_view(): void
+    public function test_can_view_reports_across_all_periods_and_print_view(): void
     {
         $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
 
@@ -54,7 +43,7 @@ class ReportsAndAnalyticsTest extends TestCase
             ->assertSee('Business Summary Report');
     }
 
-    public function test_admin_can_export_all_csv_report_types_and_invalid_type_returns_404(): void
+    public function test_can_export_all_csv_report_types_and_invalid_type_returns_404(): void
     {
         $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
 
@@ -62,9 +51,7 @@ class ReportsAndAnalyticsTest extends TestCase
             'sales' => 'Order Reference',
             'unpaid' => 'Remaining Balance (PHP)',
             'products' => 'Gross Revenue (PHP)',
-            'production' => 'Units Completed',
-            'fulfillment' => 'Units Verified',
-            'deliveries' => 'Assigned Deliveries',
+            'fulfillment' => 'Avg Checklist Progress (%)',
         ];
 
         foreach ($expectedHeaders as $type => $header) {
@@ -74,30 +61,25 @@ class ReportsAndAnalyticsTest extends TestCase
             $this->assertStringContainsString($header, $response->streamedContent());
         }
 
-        $this->actingAs($admin)
-            ->get(route('reports.export', ['type' => 'invalid-report']))
-            ->assertNotFound();
+        foreach (['production', 'deliveries', 'invalid-report'] as $removedType) {
+            $this->actingAs($admin)
+                ->get(route('reports.export', ['type' => $removedType]))
+                ->assertNotFound();
+        }
     }
 
-    public function test_enhanced_dashboard_shows_sales_chart_and_transactions_only_to_authorized_roles(): void
+    public function test_redesigned_dashboard_shows_kpis_chart_and_fulfillment_progress(): void
     {
         $admin = User::where('email', 'admin@zoi.test')->firstOrFail();
-        $kitchen = User::where('email', 'kitchen@zoi.test')->firstOrFail();
 
         $this->actingAs($admin)
             ->get(route('dashboard'))
             ->assertOk()
             ->assertSee('Sales Today')
-            ->assertSee('Sales Trend (Last 14 Days)')
-            ->assertSee('Recent Transactions')
-            ->assertSee('Popular Products');
-
-        $this->actingAs($kitchen)
-            ->get(route('dashboard'))
-            ->assertOk()
-            ->assertDontSee('Sales Today')
-            ->assertDontSee('Sales Trend (Last 14 Days)')
-            ->assertDontSee('Recent Transactions')
-            ->assertDontSee('Popular Products');
+            ->assertSee('14-Day Sales Trend')
+            ->assertSee('Fulfillment Progress')
+            ->assertSee('Recent Orders')
+            ->assertSee('Recent Payments')
+            ->assertDontSee('Kitchen');
     }
 }

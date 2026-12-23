@@ -312,32 +312,27 @@
                         <span class="font-medium text-gray-900" x-text="formatMoney(subtotal)"></span>
                     </div>
 
-                    @can('orders.apply_discount')
-                        <div class="border-t border-warm-border pt-3">
-                            <label for="discount_amount" class="block text-xs font-medium text-gray-600">
-                                Discount (₱)
-                                @unless (auth()->user()->isAdmin())
-                                    <span class="text-gray-400">· Max {{ $maxDiscountPercent }}%</span>
-                                @endunless
-                            </label>
-                            <input
-                                id="discount_amount"
-                                name="discount_amount"
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                x-model="discountAmount"
-                                class="mt-1 block w-full rounded-lg border border-warm-border px-3 py-1.5 text-sm focus:border-forest focus:outline-none"
-                            >
-                            <input
-                                name="discount_reason"
-                                type="text"
-                                value="{{ old('discount_reason') }}"
-                                placeholder="Reason (required if discount > 0)"
-                                class="mt-2 block w-full rounded-lg border border-warm-border px-3 py-1.5 text-xs focus:border-forest focus:outline-none"
-                            >
-                        </div>
-                    @endcan
+                    <div class="border-t border-warm-border pt-3">
+                        <label for="discount_amount" class="block text-xs font-medium text-gray-600">
+                            Discount (₱)
+                        </label>
+                        <input
+                            id="discount_amount"
+                            name="discount_amount"
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            x-model="discountAmount"
+                            class="mt-1 block w-full rounded-xl border border-warm-border px-3 py-1.5 text-sm focus:border-forest focus:outline-none"
+                        >
+                        <input
+                            name="discount_reason"
+                            type="text"
+                            value="{{ old('discount_reason') }}"
+                            placeholder="Reason (required if discount > 0)"
+                            class="mt-2 block w-full rounded-xl border border-warm-border px-3 py-1.5 text-xs focus:border-forest focus:outline-none"
+                        >
+                    </div>
 
                     <div x-show="fulfillmentType === 'delivery'" x-cloak class="border-t border-warm-border pt-3">
                         <label for="delivery_fee" class="block text-xs font-medium text-gray-600">Delivery Fee (₱)</label>
@@ -348,7 +343,7 @@
                             step="0.01"
                             min="0"
                             x-model="deliveryFee"
-                            class="mt-1 block w-full rounded-lg border border-warm-border px-3 py-1.5 text-sm focus:border-forest focus:outline-none"
+                            class="mt-1 block w-full rounded-xl border border-warm-border px-3 py-1.5 text-sm focus:border-forest focus:outline-none"
                         >
                     </div>
 
@@ -358,18 +353,16 @@
                     </div>
                 </div>
 
-                @can('orders.confirm')
-                    <label class="mt-4 flex items-center gap-2 rounded-lg border border-warm-border bg-cream/60 p-3 text-xs text-gray-700">
-                        <input
-                            type="checkbox"
-                            name="confirm_immediately"
-                            value="1"
-                            @checked(old('confirm_immediately', false))
-                            class="rounded border-warm-border text-forest focus:ring-forest"
-                        >
-                        <span>Confirm immediately &amp; send to Kitchen queue (per Settings)</span>
-                    </label>
-                @endcan
+                <label class="mt-4 flex items-center gap-2 rounded-xl border border-warm-border bg-cream/60 p-3 text-xs text-gray-700">
+                    <input
+                        type="checkbox"
+                        name="confirm_immediately"
+                        value="1"
+                        @checked(old('confirm_immediately', false))
+                        class="rounded border-warm-border text-forest focus:ring-forest"
+                    >
+                    <span>Confirm immediately &amp; start fulfillment checklist</span>
+                </label>
 
                 <div class="mt-5 space-y-2">
                     <button

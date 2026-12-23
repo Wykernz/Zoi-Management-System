@@ -1,208 +1,154 @@
-@php
-    $exportParams = [
-        'period' => $range['period'],
-        'date_from' => $range['from']->toDateString(),
-        'date_to' => $range['to']->toDateString(),
-    ];
-@endphp
-<x-app-layout title="Reports & Analytics" heading="Reports & Analytics">
-    <x-slot:actions>
-        <a
-            href="{{ route('reports.print', $exportParams) }}"
-            target="_blank"
-            class="rounded-lg border border-warm-border bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-cream"
-        >
-            Print / Save PDF
-        </a>
+@extends('layouts.app')
 
-        <div x-data="{ open: false }" class="relative">
-            <button
-                type="button"
-                @click="open = !open"
-                class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-dark"
-            >
-                Export CSV ▾
-            </button>
-            <div
-                x-show="open"
-                x-cloak
-                @click.outside="open = false"
-                class="absolute right-0 z-30 mt-2 w-52 rounded-xl border border-warm-border bg-white py-1.5 shadow-lg"
-            >
-                <a href="{{ route('reports.export', ['type' => 'sales', ...$exportParams]) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-cream">Sales Report (.csv)</a>
-                <a href="{{ route('reports.export', ['type' => 'unpaid', ...$exportParams]) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-cream">Unpaid Balances (.csv)</a>
-                <a href="{{ route('reports.export', ['type' => 'products', ...$exportParams]) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-cream">Product Performance (.csv)</a>
-                <a href="{{ route('reports.export', ['type' => 'production', ...$exportParams]) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-cream">Kitchen Performance (.csv)</a>
-                <a href="{{ route('reports.export', ['type' => 'fulfillment', ...$exportParams]) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-cream">Fulfillment QC (.csv)</a>
-                <a href="{{ route('reports.export', ['type' => 'deliveries', ...$exportParams]) }}" class="block px-4 py-2 text-sm text-gray-700 hover:bg-cream">Delivery Performance (.csv)</a>
-            </div>
-        </div>
-    </x-slot:actions>
+@section('title', 'Reports & Analytics')
+@section('subtitle', 'Sales, collections, top-selling items, and fulfillment checklist metrics')
 
-    {{-- Period Switcher & Custom Date Range --}}
-    <x-card class="mb-6">
-        <div class="flex flex-wrap items-center justify-between gap-4">
-            <div class="flex flex-wrap gap-2">
+@section('content')
+<div class="space-y-6">
+    {{-- Period Filter & Exports --}}
+    <x-card padding="p-4">
+        <div class="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
+            <form method="GET" action="{{ route('reports.index') }}" class="flex flex-wrap items-center gap-2">
                 @foreach (['daily' => 'Today', 'weekly' => 'This Week', 'monthly' => 'This Month', 'annual' => 'This Year'] as $key => $label)
                     <a
                         href="{{ route('reports.index', ['period' => $key]) }}"
-                        class="rounded-lg px-3.5 py-2 text-xs font-semibold transition {{ $range['period'] === $key ? 'bg-forest text-white' : 'border border-warm-border bg-cream/60 text-gray-700 hover:bg-cream' }}"
+                        class="rounded-xl px-3.5 py-2 text-xs font-semibold transition {{ $range['period'] === $key ? 'bg-forest text-white shadow-sm' : 'border border-border-warm bg-cream/50 text-muted hover:bg-cream-dark hover:text-ink' }}"
                     >
                         {{ $label }}
                     </a>
                 @endforeach
-            </div>
-
-            <form method="GET" action="{{ route('reports.index') }}" class="flex flex-wrap items-end gap-2">
                 <input type="hidden" name="period" value="custom">
-                <div>
-                    <label class="block text-[10px] font-medium uppercase text-gray-500">From</label>
-                    <input name="date_from" type="date" value="{{ $range['from']->toDateString() }}" class="rounded-lg border border-warm-border px-2.5 py-1.5 text-xs">
-                </div>
-                <div>
-                    <label class="block text-[10px] font-medium uppercase text-gray-500">To</label>
-                    <input name="date_to" type="date" value="{{ $range['to']->toDateString() }}" class="rounded-lg border border-warm-border px-2.5 py-1.5 text-xs">
-                </div>
-                <button type="submit" class="rounded-lg bg-forest-soft px-3 py-1.5 text-xs font-semibold text-forest hover:bg-forest hover:text-white">
-                    Apply
-                </button>
+                <input type="date" name="date_from" value="{{ $range['from']->toDateString() }}" class="rounded-xl border border-border-warm bg-cream/50 px-3 py-1.5 text-xs text-ink">
+                <input type="date" name="date_to" value="{{ $range['to']->toDateString() }}" class="rounded-xl border border-border-warm bg-cream/50 px-3 py-1.5 text-xs text-ink">
+                <button type="submit" class="rounded-xl bg-forest px-3.5 py-2 text-xs font-semibold text-white hover:bg-forest-hover">Apply</button>
             </form>
+
+            <div class="flex flex-wrap items-center gap-2">
+                <a href="{{ route('reports.export', ['type' => 'sales', 'period' => $range['period'], 'date_from' => $range['from']->toDateString(), 'date_to' => $range['to']->toDateString()]) }}" class="rounded-xl border border-border-warm bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-cream-dark">Sales CSV</a>
+                <a href="{{ route('reports.export', ['type' => 'products', 'period' => $range['period'], 'date_from' => $range['from']->toDateString(), 'date_to' => $range['to']->toDateString()]) }}" class="rounded-xl border border-border-warm bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-cream-dark">Products CSV</a>
+                <a href="{{ route('reports.export', ['type' => 'unpaid']) }}" class="rounded-xl border border-border-warm bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-cream-dark">Unpaid CSV</a>
+                <a href="{{ route('reports.export', ['type' => 'fulfillment', 'period' => $range['period'], 'date_from' => $range['from']->toDateString(), 'date_to' => $range['to']->toDateString()]) }}" class="rounded-xl border border-border-warm bg-white px-3 py-2 text-xs font-semibold text-ink hover:bg-cream-dark">Fulfillment CSV</a>
+                <a href="{{ route('reports.print', ['period' => $range['period'], 'date_from' => $range['from']->toDateString(), 'date_to' => $range['to']->toDateString()]) }}" target="_blank" class="rounded-xl bg-gold px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90">Print / PDF</a>
+            </div>
         </div>
-        <p class="mt-3 text-xs text-gray-500">Showing report for: <strong class="text-gray-800">{{ $range['label'] }}</strong></p>
     </x-card>
 
-    {{-- Financial & Order KPIs --}}
-    <div class="mb-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <x-stat-card label="Total Billed Sales" value="₱{{ number_format($sales['total_billed'], 2) }}" hint="Discounts: ₱{{ number_format($sales['total_discounts'], 2) }}" accent="gold" />
-        <x-stat-card label="Net Cash Collected" value="₱{{ number_format($sales['net_collected'], 2) }}" hint="Refunds: ₱{{ number_format($sales['total_refunded'], 2) }}" accent="emerald" />
-        <x-stat-card label="Active Orders" :value="$sales['order_count']" hint="{{ $sales['pending_count'] }} pending · {{ $sales['in_progress_count'] }} in progress · {{ $sales['completed_count'] }} completed" accent="forest" />
-        <x-stat-card label="Total Unpaid Balance" value="₱{{ number_format($unpaidOrders->sum(fn ($o) => $o->remainingBalance()), 2) }}" hint="{{ $unpaidOrders->count() }} open order(s)" accent="amber" />
+    {{-- Summary KPIs --}}
+    <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <x-stat-card label="Total Billed" :value="'₱'.number_format($sales['total_billed'], 2)" :raw-number="$sales['total_billed']" prefix="₱" :decimals="2" :subtext="$range['label']" tone="sage" />
+        <x-stat-card label="Net Cash Collected" :value="'₱'.number_format($sales['net_collected'], 2)" :raw-number="$sales['net_collected']" prefix="₱" :decimals="2" :subtext="'Refunds: ₱'.number_format($sales['total_refunded'], 2)" tone="gold" />
+        <x-stat-card label="Active Orders" :value="number_format($sales['order_count'])" :raw-number="$sales['order_count']" :subtext="$sales['completed_count'].' completed · '.$sales['pending_count'].' pending'" tone="sky" />
+        <x-stat-card label="Unpaid Balances" :value="'₱'.number_format($unpaidOrders->sum(fn ($o) => $o->remainingBalance()), 2)" :subtext="$unpaidOrders->count().' order(s) outstanding'" tone="blush" />
     </div>
 
-    {{-- Sales Trend Chart --}}
-    <x-card title="Sales Trend" :subtitle="$range['label']" class="mb-6">
-        <div class="flex h-48 items-end gap-1 overflow-x-auto pt-6 sm:gap-2" x-data="{ activeBar: null }">
-            @foreach ($sales['trend'] as $index => $point)
-                @php
-                    $heightPercent = $point['billed'] > 0
-                        ? max(6, (int) round(($point['billed'] / $sales['trend_max']) * 100))
-                        : 2;
-                @endphp
-                <div
-                    class="relative flex h-full min-w-[14px] flex-1 flex-col items-center justify-end"
-                    @mouseenter="activeBar = {{ $index }}"
-                    @mouseleave="activeBar = null"
-                >
-                    <div
-                        x-show="activeBar === {{ $index }}"
-                        x-cloak
-                        class="pointer-events-none absolute -top-11 z-10 whitespace-nowrap rounded-lg bg-gray-900 px-2.5 py-1 text-[11px] text-white shadow-md"
-                    >
-                        {{ $point['label'] }}: ₱{{ number_format($point['billed'], 2) }} ({{ $point['orders'] }})
+    {{-- Trend Chart & Fulfillment Checklist Breakdown --}}
+    <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <x-card title="Revenue Trend" :subtitle="$range['label']" class="lg:col-span-2">
+            <div class="mt-2 h-56 flex items-end gap-1.5 sm:gap-2 px-1">
+                @foreach ($sales['trend'] as $idx => $point)
+                    @php
+                        $pct = $sales['trend_max'] > 0 ? round(($point['billed'] / $sales['trend_max']) * 100, 1) : 0;
+                        $barHeight = $point['billed'] > 0 ? max(8, $pct) : 3;
+                    @endphp
+                    <div class="group relative flex h-full flex-1 flex-col items-center justify-end gap-2">
+                        <div class="pointer-events-none absolute -top-11 z-10 hidden whitespace-nowrap rounded-lg bg-ink px-2.5 py-1 text-[10px] font-semibold text-white shadow-md group-hover:block">
+                            {{ $point['label'] }}: ₱{{ number_format($point['billed'], 2) }} ({{ $point['orders'] }})
+                        </div>
+                        <div
+                            class="zoi-chart-bar w-full rounded-t-lg {{ $point['billed'] > 0 ? 'bg-forest group-hover:bg-gold' : 'bg-cream-dark' }}"
+                            style="height: {{ $barHeight }}%; animation-delay: {{ min(400, $idx * 25) }}ms;"
+                        ></div>
+                        @if (count($sales['trend']) <= 16 || $idx % 3 === 0)
+                            <span class="hidden text-[10px] font-medium text-muted sm:block">{{ $point['label'] }}</span>
+                        @endif
                     </div>
-                    <div
-                        class="w-full rounded-t-md transition {{ $point['billed'] > 0 ? 'bg-forest hover:bg-gold' : 'bg-cream-dark' }}"
-                        style="height: {{ $heightPercent }}%"
-                    ></div>
-                    <span class="mt-1.5 text-[10px] text-gray-400">
-                        {{ count($sales['trend']) <= 14 || $index % 5 === 0 ? $point['label'] : '' }}
-                    </span>
-                </div>
-            @endforeach
-        </div>
-    </x-card>
-
-    <div class="mb-6 grid gap-6 lg:grid-cols-2">
-        {{-- Top-Selling Products --}}
-        <x-card title="Top-Selling Products" subtitle="Ranked by gross revenue" :padding="false">
-            @if ($products->isEmpty())
-                <p class="p-6 text-center text-sm text-gray-500">No product sales in this period.</p>
-            @else
-                <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-warm-border text-sm">
-                        <thead class="bg-cream/60 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
-                            <tr>
-                                <th class="px-5 py-3">Product / Variant</th>
-                                <th class="px-5 py-3 text-center">Units</th>
-                                <th class="px-5 py-3 text-right">Revenue</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-warm-border">
-                            @foreach ($products as $row)
-                                <tr>
-                                    <td class="px-5 py-3">
-                                        <p class="font-medium text-gray-900">{{ $row['product_name'] }}</p>
-                                        <p class="text-xs text-gray-500">{{ $row['variant_name'] }} · {{ $row['order_count'] }} order(s)</p>
-                                    </td>
-                                    <td class="px-5 py-3 text-center font-medium text-gray-700">{{ $row['units_sold'] }}</td>
-                                    <td class="px-5 py-3 text-right font-semibold text-forest">₱{{ number_format($row['gross_revenue'], 2) }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
-                </div>
-            @endif
+                @endforeach
+            </div>
         </x-card>
 
-        {{-- Unpaid Balances --}}
-        <x-card title="Unpaid & Partially Paid Orders" subtitle="All currently open receivables" :padding="false">
-            @if ($unpaidOrders->isEmpty())
-                <p class="p-6 text-center text-sm text-emerald-700">All active orders are fully paid!</p>
-            @else
-                <div class="overflow-x-auto">
-                    <table class="min-w-full divide-y divide-warm-border text-sm">
-                        <thead class="bg-cream/60 text-left text-xs font-semibold uppercase tracking-wider text-gray-500">
-                            <tr>
-                                <th class="px-5 py-3">Order / Customer</th>
-                                <th class="px-5 py-3">Due</th>
-                                <th class="px-5 py-3 text-right">Balance</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-warm-border">
-                            @foreach ($unpaidOrders->take(10) as $order)
-                                <tr>
-                                    <td class="px-5 py-3">
-                                        <a href="{{ route('orders.show', $order) }}" class="font-medium text-forest hover:underline">{{ $order->order_reference }}</a>
-                                        <p class="text-xs text-gray-500">{{ $order->customer->name }}</p>
-                                    </td>
-                                    <td class="px-5 py-3 text-xs text-gray-600">{{ $order->requested_date->format('M d, Y') }}</td>
-                                    <td class="px-5 py-3 text-right font-semibold text-amber-700">₱{{ number_format($order->remainingBalance(), 2) }}</td>
-                                </tr>
-                            @endforeach
-                        </tbody>
-                    </table>
+        <x-card title="Fulfillment Breakdown" subtitle="Delivery vs. Customer Pickup checklists">
+            <div class="space-y-4">
+                <div class="rounded-xl border border-sage-100 bg-sage-50/70 p-4">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-forest">Completion Rate</p>
+                    <p class="mt-1 text-2xl font-bold text-ink">{{ number_format($fulfillment['completion_rate_percent'], 1) }}%</p>
+                    <p class="mt-0.5 text-xs text-muted">{{ $fulfillment['completed_orders'] }} of {{ $fulfillment['total_orders'] }} orders completed</p>
                 </div>
-            @endif
+
+                @foreach ($fulfillment['by_method'] as $row)
+                    <div class="rounded-xl border border-border-warm/80 p-3.5">
+                        <div class="flex items-center justify-between text-xs font-semibold text-ink">
+                            <span>{{ $row['method'] }}</span>
+                            <span class="text-forest">{{ $row['avg_progress'] }}% avg</span>
+                        </div>
+                        <div class="mt-2 h-2 w-full overflow-hidden rounded-full bg-cream-dark">
+                            <div class="h-full rounded-full {{ $row['method'] === 'Delivery' ? 'bg-forest' : 'bg-gold' }}" style="width: {{ min(100, $row['avg_progress']) }}%"></div>
+                        </div>
+                        <p class="mt-1.5 text-[11px] text-muted">
+                            {{ $row['completed'] }} completed · {{ $row['in_progress'] }} active · {{ $row['pending'] }} pending
+                        </p>
+                    </div>
+                @endforeach
+            </div>
         </x-card>
     </div>
 
-    {{-- Operational Performance Cards --}}
-    <div class="grid gap-6 lg:grid-cols-3">
-        <x-card title="Kitchen Performance" subtitle="Production due in selected period">
-            <dl class="space-y-2 text-sm">
-                <div class="flex justify-between"><dt class="text-gray-600">Tasks (Done / Total)</dt><dd class="font-semibold">{{ $production['completed_tasks'] }} / {{ $production['total_tasks'] }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-600">Units Completed</dt><dd class="font-semibold text-emerald-700">{{ $production['total_completed'] }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-600">Units Rejected / Spoiled</dt><dd class="font-semibold text-rose-700">{{ $production['total_rejected'] }}</dd></div>
-                <div class="flex justify-between border-t border-warm-border pt-2"><dt class="text-gray-600">Rejection Rate</dt><dd class="font-semibold">{{ $production['rejection_rate_percent'] }}%</dd></div>
-            </dl>
+    {{-- Top Products & Unpaid Orders --}}
+    <div class="grid grid-cols-1 gap-6 xl:grid-cols-2">
+        <x-card title="Top-Selling Products" subtitle="Best performers for the selected period" :padding="false" class="overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-border-warm/80 text-sm">
+                    <thead class="bg-cream/60 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        <tr>
+                            <th class="px-5 py-3">Product</th>
+                            <th class="px-5 py-3 text-center">Units</th>
+                            <th class="px-5 py-3 text-right">Revenue</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border-warm/60 bg-white">
+                        @forelse ($products as $row)
+                            <tr>
+                                <td class="px-5 py-3">
+                                    <p class="font-semibold text-ink">{{ $row['product_name'] }}</p>
+                                    <p class="text-xs text-muted">{{ $row['variant_name'] }} · {{ $row['order_count'] }} order(s)</p>
+                                </td>
+                                <td class="px-5 py-3 text-center font-semibold text-ink">{{ $row['units_sold'] }}</td>
+                                <td class="px-5 py-3 text-right font-bold text-forest">₱{{ number_format((float) $row['gross_revenue'], 2) }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="px-5 py-8 text-center text-xs text-muted">No product sales in this period.</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
         </x-card>
 
-        <x-card title="Fulfillment QC Performance" subtitle="Independent quality checks">
-            <dl class="space-y-2 text-sm">
-                <div class="flex justify-between"><dt class="text-gray-600">Checks Performed</dt><dd class="font-semibold">{{ $fulfillment['total_checks'] }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-600">Units Verified Good</dt><dd class="font-semibold text-emerald-700">{{ $fulfillment['total_verified'] }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-600">Missing / Damaged / Rejected</dt><dd class="font-semibold text-rose-700">{{ $fulfillment['total_missing'] + $fulfillment['total_damaged'] + $fulfillment['total_rejected'] }}</dd></div>
-                <div class="flex justify-between border-t border-warm-border pt-2"><dt class="text-gray-600">QC Pass Rate</dt><dd class="font-semibold">{{ $fulfillment['pass_rate_percent'] }}% ({{ $fulfillment['exceptions_approved'] }} exc.)</dd></div>
-            </dl>
-        </x-card>
-
-        <x-card title="Delivery & Pickup Performance" subtitle="Scheduled in selected period">
-            <dl class="space-y-2 text-sm">
-                <div class="flex justify-between"><dt class="text-gray-600">Delivered / Picked Up</dt><dd class="font-semibold text-emerald-700">{{ $deliveries['delivered'] }} / {{ $deliveries['picked_up'] }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-600">Failed Attempts</dt><dd class="font-semibold text-rose-700">{{ $deliveries['failed'] }}</dd></div>
-                <div class="flex justify-between"><dt class="text-gray-600">Delivery vs Pickup</dt><dd class="font-semibold">{{ $deliveries['delivery_count'] }} / {{ $deliveries['pickup_count'] }}</dd></div>
-                <div class="flex justify-between border-t border-warm-border pt-2"><dt class="text-gray-600">Success Rate</dt><dd class="font-semibold">{{ $deliveries['success_rate_percent'] }}%</dd></div>
-            </dl>
+        <x-card title="Unpaid & Partially Paid Orders" subtitle="Orders requiring payment collection" :padding="false" class="overflow-hidden">
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-border-warm/80 text-sm">
+                    <thead class="bg-cream/60 text-left text-[11px] font-semibold uppercase tracking-wider text-muted">
+                        <tr>
+                            <th class="px-5 py-3">Order</th>
+                            <th class="px-5 py-3">Customer</th>
+                            <th class="px-5 py-3 text-right">Balance</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border-warm/60 bg-white">
+                        @forelse ($unpaidOrders->take(10) as $order)
+                            <tr>
+                                <td class="whitespace-nowrap px-5 py-3">
+                                    <a href="{{ route('orders.show', $order) }}" class="font-semibold text-forest hover:underline">{{ $order->order_reference }}</a>
+                                    <p class="text-[11px] text-muted">{{ $order->requested_date->format('M d, Y') }}</p>
+                                </td>
+                                <td class="px-5 py-3 font-medium text-ink">{{ $order->customer->name }}</td>
+                                <td class="whitespace-nowrap px-5 py-3 text-right font-bold text-rose-600">₱{{ number_format($order->remainingBalance(), 2) }}</td>
+                            </tr>
+                        @empty
+                            <tr><td colspan="3" class="px-5 py-8 text-center text-xs text-muted">All active orders are fully paid!</td></tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
         </x-card>
     </div>
-</x-app-layout>
+</div>
+@endsection

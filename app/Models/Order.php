@@ -107,6 +107,11 @@ class Order extends Model
         return $this->hasMany(FulfillmentCheck::class);
     }
 
+    public function fulfillmentSteps(): HasMany
+    {
+        return $this->hasMany(OrderFulfillmentStep::class)->orderBy('sort_order');
+    }
+
     public function delivery(): HasOne
     {
         return $this->hasOne(Delivery::class);
@@ -115,6 +120,25 @@ class Order extends Model
     public function activityLogs(): MorphMany
     {
         return $this->morphMany(ActivityLog::class, 'subject');
+    }
+
+    /**
+     * Calculate checklist completion percentage (0..100) using eager-loaded steps when available.
+     */
+    public function fulfillmentProgressPercent(): int
+    {
+        $steps = $this->relationLoaded('fulfillmentSteps')
+            ? $this->fulfillmentSteps
+            : $this->fulfillmentSteps()->get();
+
+        $total = $steps->count();
+        if ($total === 0) {
+            return $this->status === OrderStatus::Completed ? 100 : 0;
+        }
+
+        $completed = $steps->where('is_completed', true)->count();
+
+        return (int) round(($completed / $total) * 100);
     }
 
     /**

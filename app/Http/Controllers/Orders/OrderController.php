@@ -13,18 +13,22 @@ use App\Http\Requests\Orders\UpdateOrderRequest;
 use App\Models\Customer;
 use App\Models\Order;
 use App\Models\ProductVariant;
+use App\Services\OrderFulfillmentChecklistService;
 use App\Services\OrderService;
 use App\Services\SettingService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Illuminate\View\View;
 
 class OrderController extends Controller
 {
     public function __construct(
         private readonly OrderService $orderService,
+        private readonly OrderFulfillmentChecklistService $checklistService,
         private readonly SettingService $settings,
     ) {}
 
@@ -38,7 +42,7 @@ class OrderController extends Controller
         $typeFilter = (string) $request->string('fulfillment_type');
         $dateFilter = (string) $request->string('requested_date');
 
-        $orders = Order::with(['customer', 'delivery'])
+        $orders = Order::with(['customer', 'delivery', 'fulfillmentSteps'])
             ->withCount('items')
             ->when($search !== '', function ($query) use ($search) {
                 $query->where(function ($sub) use ($search) {
@@ -62,6 +66,11 @@ class OrderController extends Controller
             'statuses' => OrderStatus::cases(),
             'paymentStatuses' => PaymentStatus::cases(),
             'fulfillmentTypes' => FulfillmentType::cases(),
+            'methodCounts' => [
+                'all' => Order::count(),
+                'delivery' => Order::where('fulfillment_type', FulfillmentType::Delivery->value)->count(),
+                'pickup' => Order::where('fulfillment_type', FulfillmentType::Pickup->value)->count(),
+            ],
             'filters' => [
                 'search' => $search,
                 'status' => $statusFilter,
@@ -76,14 +85,11 @@ class OrderController extends Controller
     {
         Gate::authorize('create', Order::class);
 
-        $variants = $this->availableVariantsForSelect();
-
         return view('orders.create', [
             'customers' => Customer::orderBy('name')->get(['id', 'name', 'phone', 'address']),
             'selectedCustomerId' => $request->integer('customer_id') ?: null,
-            'variants' => $variants,
+            'variants' => $this->availableVariantsForSelect(),
             'defaultDeliveryFee' => (float) $this->settings->get('orders.default_delivery_fee', 150.00),
-            'maxDiscountPercent' => (int) $this->settings->get('orders.order_staff_max_discount_percent', 10),
         ]);
     }
 
@@ -98,9 +104,11 @@ class OrderController extends Controller
             ->with('success', "Order {$order->order_reference} has been created.");
     }
 
-    public function show(Order $order): View
+    public function show(Request $request, Order $order): View
     {
         Gate::authorize('view', $order);
+
+        $steps = $this->checklistService->syncStepsForOrder($order, $request->user());
 
         $order->load([
             'customer',
@@ -108,16 +116,16 @@ class OrderController extends Controller
             'confirmedBy',
             'cancelledBy',
             'discountApprover',
-            'items.productionTask',
-            'items.fulfillmentChecks',
+            'items',
             'payments.recordedBy',
             'payments.voidedBy',
-            'delivery.assignedUser',
+            'delivery',
             'activityLogs.user',
         ]);
 
         return view('orders.show', [
             'order' => $order,
+            'checklist' => $this->checklistService->formatPayload($order, $steps),
             'paymentMethods' => PaymentMethod::cases(),
             'paymentIdempotencyKey' => (string) Str::uuid(),
         ]);
@@ -134,7 +142,6 @@ class OrderController extends Controller
             'variants' => $this->availableVariantsForSelect(),
             'canEditItems' => in_array($order->status, [OrderStatus::Draft, OrderStatus::Pending], true),
             'defaultDeliveryFee' => (float) $this->settings->get('orders.default_delivery_fee', 150.00),
-            'maxDiscountPercent' => (int) $this->settings->get('orders.order_staff_max_discount_percent', 10),
         ]);
     }
 
@@ -169,6 +176,48 @@ class OrderController extends Controller
         return redirect()
             ->route('orders.show', $cancelled)
             ->with('success', "Order {$cancelled->order_reference} has been cancelled.");
+    }
+
+    public function toggleFulfillmentStep(Request $request, Order $order, string $stepKey): JsonResponse|RedirectResponse
+    {
+        Gate::authorize('view', $order);
+
+        $validated = $request->validate([
+            'is_completed' => ['required', 'boolean'],
+            'confirm_completion' => ['nullable', 'boolean'],
+        ]);
+
+        try {
+            $payload = $this->checklistService->toggleStep(
+                order: $order,
+                stepKey: $stepKey,
+                completed: (bool) $validated['is_completed'],
+                actor: $request->user(),
+                confirmed: $request->boolean('confirm_completion'),
+            );
+        } catch (ValidationException $exception) {
+            if ($request->expectsJson()) {
+                return response()->json([
+                    'message' => collect($exception->errors())->flatten()->first() ?? 'Could not update checklist step.',
+                    'errors' => $exception->errors(),
+                ], 422);
+            }
+
+            throw $exception;
+        }
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'message' => $payload['progress_percent'] === 100
+                    ? "Order {$order->order_reference} is now completed."
+                    : 'Fulfillment checklist updated.',
+                'checklist' => $payload,
+            ]);
+        }
+
+        return redirect()
+            ->route('orders.show', $order)
+            ->with('success', 'Fulfillment checklist updated.');
     }
 
     /**

@@ -10,25 +10,22 @@ class PaymentPolicy
 {
     public function viewAny(User $user): bool
     {
-        return $user->hasPermission('payments.view');
+        return (bool) $user->is_active;
     }
 
     public function create(User $user): bool
     {
-        return $user->hasPermission('payments.record');
+        return (bool) $user->is_active;
     }
 
     public function void(User $user, Payment $payment): bool
     {
-        if ($payment->status !== PaymentRecordStatus::Posted) {
-            return false;
-        }
-
-        return $user->hasPermission('payments.void_or_refund');
+        return (bool) $user->is_active
+            && $payment->status === PaymentRecordStatus::Posted;
     }
 
     public function refund(User $user): bool
     {
-        return $user->hasPermission('payments.void_or_refund');
+        return (bool) $user->is_active;
     }
 }
