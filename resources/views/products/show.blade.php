@@ -1,7 +1,10 @@
 <x-app-layout :title="$product->name" :heading="$product->name">
     <x-slot:actions>
+        <a href="{{ route('products.create') }}" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-dark">
+            + Add New Product
+        </a>
         @can('update', $product)
-            <a href="{{ route('products.edit', $product) }}" class="rounded-lg bg-forest px-4 py-2 text-sm font-medium text-white hover:bg-forest-dark">
+            <a href="{{ route('products.edit', $product) }}" class="rounded-lg bg-forest-soft px-4 py-2 text-sm font-medium text-forest hover:bg-forest hover:text-white">
                 Edit Product
             </a>
         @endcan

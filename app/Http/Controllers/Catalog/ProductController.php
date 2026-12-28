@@ -110,6 +110,12 @@ class ProductController extends Controller
             return $product;
         });
 
+        if ($request->boolean('add_another')) {
+            return redirect()
+                ->route('products.create')
+                ->with('success', "Product \"{$product->name}\" has been created. Ready to add another!");
+        }
+
         return redirect()
             ->route('products.show', $product)
             ->with('success', "Product \"{$product->name}\" has been created.");

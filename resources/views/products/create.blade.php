@@ -154,10 +154,13 @@
                     </div>
                 </div>
 
-                <div class="flex items-center justify-end gap-3 border-t border-warm-border pt-4">
+                <div class="flex flex-wrap items-center justify-end gap-3 border-t border-warm-border pt-4">
                     <a href="{{ route('products.index') }}" class="rounded-lg border border-warm-border px-4 py-2 text-sm font-medium text-gray-700 hover:bg-cream">
                         Cancel
                     </a>
+                    <button type="submit" name="add_another" value="1" class="rounded-lg bg-forest-soft px-4 py-2 text-sm font-semibold text-forest hover:bg-forest hover:text-white">
+                        Save &amp; Add Another
+                    </button>
                     <button type="submit" class="rounded-lg bg-forest px-4 py-2 text-sm font-semibold text-white hover:bg-forest-dark">
                         Create Product
                     </button>
