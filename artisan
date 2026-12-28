@@ -1,0 +1,37 @@
+#!/usr/bin/env php
+<?php
+
+use Illuminate\Foundation\Application;
+use Illuminate\Support\Facades\Artisan;
+use Symfony\Component\Console\Input\ArgvInput;
+
+chdir(__DIR__.'/backend');
+
+define('LARAVEL_START', microtime(true));
+
+require __DIR__.'/backend/vendor/autoload.php';
+
+/** @var Application $app */
+$app = require_once __DIR__.'/backend/bootstrap/app.php';
+
+$status = $app->handleCommand(new ArgvInput);
+
+// When Wasmer's after_deploy hook runs `php artisan migrate`, also seed baseline settings & owner account idempotently
+if ($status === 0 && isset($argv[1]) && $argv[1] === 'migrate') {
+    Artisan::call('db:seed', ['--class' => 'ProductionSeeder', '--force' => true]);
+
+    $adminEmail = getenv('ADMIN_EMAIL') ?: ($_ENV['ADMIN_EMAIL'] ?? '');
+    $adminPassword = getenv('ADMIN_PASSWORD') ?: ($_ENV['ADMIN_PASSWORD'] ?? '');
+    $adminName = getenv('ADMIN_NAME') ?: ($_ENV['ADMIN_NAME'] ?? 'Zoi Owner');
+
+    if ($adminEmail !== '' && $adminPassword !== '') {
+        Artisan::call('zoi:create-admin', [
+            '--name' => $adminName,
+            '--email' => $adminEmail,
+            '--password' => $adminPassword,
+            '--no-interaction' => true,
+        ]);
+    }
+}
+
+exit($status);
