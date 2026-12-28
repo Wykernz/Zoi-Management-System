@@ -138,4 +138,31 @@ class CrudAndDashboardApiTest extends TestCase
         $res->assertCreated()->assertJsonStructure(['path', 'url', 'disk']);
         Storage::disk('s3')->assertExists($res->json('path'));
     }
+
+    public function test_customer_and_order_can_be_created_without_phone_number(): void
+    {
+        $customerRes = $this->postJson('/api/customers', [
+            'name' => 'Walk-in Guest',
+        ])->assertCreated()->assertJsonPath('phone', null);
+
+        $customerId = $customerRes->json('id');
+
+        $productRes = $this->postJson('/api/products', [
+            'name' => 'Lasagna Tray',
+            'variants' => [
+                ['name' => 'Medium', 'price' => 850.00],
+            ],
+        ])->assertCreated();
+
+        $variantId = $productRes->json('variants.0.id');
+
+        $this->postJson('/api/orders', [
+            'customer_id' => $customerId,
+            'fulfillment_type' => 'pickup',
+            'requested_date' => now()->addDay()->toDateString(),
+            'items' => [
+                ['product_variant_id' => $variantId, 'quantity' => 1],
+            ],
+        ])->assertCreated()->assertJsonPath('recipient_phone', null);
+    }
 }

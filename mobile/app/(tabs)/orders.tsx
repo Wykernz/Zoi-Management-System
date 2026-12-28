@@ -46,6 +46,7 @@ export default function OrdersScreen() {
   const [deliveryFee, setDeliveryFee] = useState('150');
   const [selectedVariantId, setSelectedVariantId] = useState('');
   const [qty, setQty] = useState('1');
+  const [recipientPhone, setRecipientPhone] = useState('');
   const [notes, setNotes] = useState('');
 
   // Detail modal
@@ -107,6 +108,7 @@ export default function OrdersScreen() {
       delivery_fee: fee,
       total_amount: total,
       amount_paid: 0,
+      recipient_phone: recipientPhone.trim() || null,
       special_instructions: notes.trim() || null,
       created_at: ts,
       updated_at: ts,
@@ -165,6 +167,7 @@ export default function OrdersScreen() {
     }
 
     setCreateOpen(false);
+    setRecipientPhone('');
     setNotes('');
     setQty('1');
     notifyLocalChange();
@@ -395,6 +398,9 @@ export default function OrdersScreen() {
                 <Text style={styles.meta}>
                   {customerMap.get(selectedOrder.customer_id) ?? 'Customer'} · {selectedOrder.fulfillment_type.toUpperCase()} · {selectedOrder.status.toUpperCase()}
                 </Text>
+                {selectedOrder.recipient_phone ? (
+                  <Text style={styles.meta}>Phone: {selectedOrder.recipient_phone}</Text>
+                ) : null}
 
                 {/* Items */}
                 <View style={styles.sectionBox}>
@@ -509,10 +515,17 @@ export default function OrdersScreen() {
               {fulfillmentType === 'delivery' ? (
                 <TextInput value={deliveryFee} onChangeText={setDeliveryFee} placeholder="Delivery Fee (₱)" keyboardType="decimal-pad" placeholderTextColor={theme.muted} style={styles.input} />
               ) : null}
+              <TextInput value={recipientPhone} onChangeText={setRecipientPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
               <TextInput value={notes} onChangeText={setNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
 
               <View style={styles.modalBtns}>
-                <Pressable onPress={() => setCreateOpen(false)} style={styles.cancelBtn}>
+                <Pressable
+                  onPress={() => {
+                    setCreateOpen(false);
+                    setRecipientPhone('');
+                  }}
+                  style={styles.cancelBtn}
+                >
                   <Text style={styles.cancelText}>Cancel</Text>
                 </Pressable>
                 <Pressable onPress={createOrder} style={styles.saveBtn}>

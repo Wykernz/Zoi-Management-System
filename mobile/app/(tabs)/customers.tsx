@@ -51,7 +51,7 @@ export default function CustomersScreen() {
   const openEdit = (c: Customer) => {
     setEditing(c);
     setName(c.name);
-    setPhone(c.phone);
+    setPhone(c.phone ?? '');
     setEmail(c.email ?? '');
     setAddress(c.address ?? '');
     setNotes(c.notes ?? '');
@@ -59,12 +59,12 @@ export default function CustomersScreen() {
   };
 
   const save = async () => {
-    if (!name.trim() || !phone.trim()) return;
+    if (!name.trim()) return;
     const ts = nowIso();
     const record: Customer = {
       id: editing?.id ?? generateUuid(),
       name: name.trim(),
-      phone: phone.trim(),
+      phone: phone.trim() || null,
       email: email.trim() || null,
       address: address.trim() || null,
       notes: notes.trim() || null,
@@ -103,7 +103,7 @@ export default function CustomersScreen() {
   const filtered = customers.filter(
     (c) =>
       c.name.toLowerCase().includes(search.toLowerCase()) ||
-      c.phone.toLowerCase().includes(search.toLowerCase()),
+      (c.phone ?? '').toLowerCase().includes(search.toLowerCase()),
   );
 
   return (
@@ -143,7 +143,10 @@ export default function CustomersScreen() {
                   <Text style={styles.name}>{c.name}</Text>
                   {c._pending ? <Text style={styles.pending}>Pending</Text> : null}
                 </View>
-                <Text style={styles.meta}>{c.phone}{c.email ? ` · ${c.email}` : ''}</Text>
+                {(() => {
+                  const metaText = [c.phone, c.email].filter(Boolean).join(' · ');
+                  return metaText ? <Text style={styles.meta}>{metaText}</Text> : null;
+                })()}
                 {c.address ? <Text style={styles.addr}>{c.address}</Text> : null}
               </View>
               <View style={styles.actions}>
@@ -164,7 +167,7 @@ export default function CustomersScreen() {
           <View style={styles.modalCard}>
             <Text style={styles.modalTitle}>{editing ? 'Edit Customer' : 'New Customer'}</Text>
             <TextInput value={name} onChangeText={setName} placeholder="Full Name *" placeholderTextColor={theme.muted} style={styles.input} />
-            <TextInput value={phone} onChangeText={setPhone} placeholder="Phone Number *" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
+            <TextInput value={phone} onChangeText={setPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
             <TextInput value={email} onChangeText={setEmail} placeholder="Email (optional)" keyboardType="email-address" placeholderTextColor={theme.muted} style={styles.input} />
             <TextInput value={address} onChangeText={setAddress} placeholder="Delivery Address (optional)" placeholderTextColor={theme.muted} style={styles.input} />
             <TextInput value={notes} onChangeText={setNotes} placeholder="Notes (optional)" placeholderTextColor={theme.muted} style={styles.input} />

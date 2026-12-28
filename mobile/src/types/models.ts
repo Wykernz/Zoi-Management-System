@@ -32,7 +32,7 @@ export interface AuthUser {
 
 export interface Customer extends BaseRecord {
   name: string;
-  phone: string;
+  phone?: string | null;
   email?: string | null;
   address?: string | null;
   notes?: string | null;
