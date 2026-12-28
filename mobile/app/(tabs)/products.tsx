@@ -24,12 +24,13 @@ export default function ProductsScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const [products, setProducts] = useState<Array<Product & { variants: ProductVariant[] }>>([]);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<(Product & { variants: ProductVariant[] }) | null>(null);
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [pickedUri, setPickedUri] = useState<string | null>(null);
   const [pickedMime, setPickedMime] = useState('image/jpeg');
-  const [variants, setVariants] = useState<Array<{ name: string; price: string }>>([
+  const [variants, setVariants] = useState<Array<{ id?: string; name: string; price: string }>>([
     { name: 'Regular', price: '' },
   ]);
 
@@ -59,11 +60,26 @@ export default function ProductsScreen() {
   }, [load, dataVersion]);
 
   const resetForm = () => {
+    setEditingProduct(null);
     setName('');
     setDescription('');
     setImageUrlInput('');
     setPickedUri(null);
     setVariants([{ name: 'Regular', price: '' }]);
+  };
+
+  const openEdit = (p: Product & { variants: ProductVariant[] }) => {
+    setEditingProduct(p);
+    setName(p.name);
+    setDescription(p.description ?? '');
+    setImageUrlInput(p.image_url ?? '');
+    setPickedUri(null);
+    setVariants(
+      p.variants.length > 0
+        ? p.variants.map((v) => ({ id: v.id, name: v.name, price: String(v.price) }))
+        : [{ name: 'Regular', price: '' }],
+    );
+    setModalOpen(true);
   };
 
   const pickPhoto = async () => {
@@ -82,16 +98,18 @@ export default function ProductsScreen() {
     if (!name.trim() || validVars.length === 0) return;
 
     const ts = nowIso();
-    const productId = generateUuid();
+    const isEditing = Boolean(editingProduct);
+    const productId = editingProduct?.id ?? generateUuid();
     const product: Product = {
       id: productId,
+      slug: editingProduct?.slug,
       name: name.trim(),
       description: description.trim() || null,
       image_url: imageUrlInput.trim() || null,
-      local_image_uri: pickedUri,
-      is_available: true,
-      is_archived: false,
-      created_at: ts,
+      local_image_uri: pickedUri ?? editingProduct?.local_image_uri ?? null,
+      is_available: editingProduct?.is_available ?? true,
+      is_archived: editingProduct?.is_archived ?? false,
+      created_at: editingProduct?.created_at ?? ts,
       updated_at: ts,
       deleted_at: null,
       _pending: true,
@@ -124,22 +142,29 @@ export default function ProductsScreen() {
     await localDb.enqueueMutation({
       idempotency_key: generateUuid(),
       entity: 'products',
-      action: 'create',
+      action: isEditing ? 'update' : 'create',
       record_id: productId,
       updated_at: ts,
       data: product,
     });
 
+    const keptIds = new Set<string>();
     for (let i = 0; i < validVars.length; i++) {
       const v = validVars[i];
+      const existingVar = v.id
+        ? editingProduct?.variants.find((ev) => ev.id === v.id)
+        : undefined;
+      const variantId = existingVar?.id ?? generateUuid();
+      if (existingVar) keptIds.add(existingVar.id);
+
       const variantRecord: ProductVariant = {
-        id: generateUuid(),
+        id: variantId,
         product_id: productId,
         name: v.name.trim(),
         price: Math.round(Number(v.price) * 100) / 100,
-        is_available: true,
+        is_available: existingVar?.is_available ?? true,
         sort_order: i + 1,
-        created_at: ts,
+        created_at: existingVar?.created_at ?? ts,
         updated_at: ts,
         deleted_at: null,
         _pending: true,
@@ -148,15 +173,36 @@ export default function ProductsScreen() {
       await localDb.enqueueMutation({
         idempotency_key: generateUuid(),
         entity: 'product_variants',
-        action: 'create',
+        action: existingVar ? 'update' : 'create',
         record_id: variantRecord.id,
         updated_at: ts,
         data: variantRecord,
       });
     }
 
+    if (editingProduct) {
+      for (const oldVar of editingProduct.variants) {
+        if (!keptIds.has(oldVar.id)) {
+          await localDb.put('product_variants', {
+            ...oldVar,
+            deleted_at: ts,
+            updated_at: ts,
+            _pending: true,
+          });
+          await localDb.enqueueMutation({
+            idempotency_key: generateUuid(),
+            entity: 'product_variants',
+            action: 'delete',
+            record_id: oldVar.id,
+            updated_at: ts,
+            data: { id: oldVar.id, deleted_at: ts },
+          });
+        }
+      }
+    }
+
     resetForm();
-    if (!addAnother) {
+    if (!addAnother || isEditing) {
       setModalOpen(false);
     }
     notifyLocalChange();
@@ -227,9 +273,14 @@ export default function ProductsScreen() {
                     ))}
                   </View>
                 </View>
-                <Pressable onPress={() => softDelete(p)} style={styles.trash}>
-                  <Ionicons name="trash-outline" size={18} color={theme.danger} />
-                </Pressable>
+                <View style={styles.actions}>
+                  <Pressable onPress={() => openEdit(p)} style={styles.iconBtn}>
+                    <Ionicons name="create-outline" size={18} color={theme.primary} />
+                  </Pressable>
+                  <Pressable onPress={() => softDelete(p)} style={styles.iconBtn}>
+                    <Ionicons name="trash-outline" size={18} color={theme.danger} />
+                  </Pressable>
+                </View>
               </View>
             );
           })
@@ -240,7 +291,9 @@ export default function ProductsScreen() {
         <View style={styles.modalBg}>
           <ScrollView contentContainerStyle={styles.modalScroll}>
             <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Add Menu Product</Text>
+              <Text style={styles.modalTitle}>
+                {editingProduct ? 'Edit Menu Product' : 'Add Menu Product'}
+              </Text>
               <TextInput value={name} onChangeText={setName} placeholder="Product Name *" placeholderTextColor={theme.muted} style={styles.input} />
               <TextInput value={description} onChangeText={setDescription} placeholder="Description (optional)" placeholderTextColor={theme.muted} style={styles.input} />
 
@@ -260,7 +313,7 @@ export default function ProductsScreen() {
                     value={v.name}
                     onChangeText={(val) => {
                       const next = [...variants];
-                      next[idx].name = val;
+                      next[idx] = { ...next[idx], name: val };
                       setVariants(next);
                     }}
                     placeholder="Size / Box"
@@ -271,7 +324,7 @@ export default function ProductsScreen() {
                     value={v.price}
                     onChangeText={(val) => {
                       const next = [...variants];
-                      next[idx].price = val;
+                      next[idx] = { ...next[idx], price: val };
                       setVariants(next);
                     }}
                     placeholder="₱ Price"
@@ -294,14 +347,22 @@ export default function ProductsScreen() {
               </Pressable>
 
               <View style={styles.modalBtns}>
-                <Pressable onPress={() => setModalOpen(false)} style={styles.cancelBtn}>
+                <Pressable
+                  onPress={() => {
+                    resetForm();
+                    setModalOpen(false);
+                  }}
+                  style={styles.cancelBtn}
+                >
                   <Text style={styles.cancelText}>Cancel</Text>
                 </Pressable>
-                <Pressable onPress={() => saveProduct(true)} style={styles.secondaryBtn}>
-                  <Text style={styles.secondaryText}>Save &amp; Add</Text>
-                </Pressable>
+                {!editingProduct ? (
+                  <Pressable onPress={() => saveProduct(true)} style={styles.secondaryBtn}>
+                    <Text style={styles.secondaryText}>Save &amp; Add</Text>
+                  </Pressable>
+                ) : null}
                 <Pressable onPress={() => saveProduct(false)} style={styles.saveBtn}>
-                  <Text style={styles.saveText}>Save</Text>
+                  <Text style={styles.saveText}>{editingProduct ? 'Save Changes' : 'Save'}</Text>
                 </Pressable>
               </View>
             </View>
@@ -328,7 +389,8 @@ const styles = StyleSheet.create({
   varList: { marginTop: 6, gap: 2 },
   varText: { fontSize: 12, color: theme.muted },
   varPrice: { fontWeight: '700', color: theme.primary },
-  trash: { padding: 6 },
+  actions: { flexDirection: 'row', gap: 6 },
+  iconBtn: { padding: 8, borderRadius: 10, backgroundColor: theme.bg },
   modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center' },
   modalScroll: { padding: 18, justifyContent: 'center', flexGrow: 1 },
   modalCard: { backgroundColor: theme.surface, borderRadius: 20, padding: 20, gap: 10 },
