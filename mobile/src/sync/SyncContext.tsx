@@ -1,8 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { AppState, Platform } from 'react-native';
-import NetInfo from '@react-native-community/netinfo';
 import { useAuth } from '@/auth/AuthContext';
 import { syncManager, type SyncSnapshot } from './SyncManager';
+import { subscribeReconnect } from './reconnect';
 
 interface SyncContextValue extends SyncSnapshot {
   triggerSync: () => Promise<void>;
@@ -34,7 +33,6 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
   }, [token]);
 
-  // Initial sync on app startup / sign-in
   useEffect(() => {
     syncManager.refreshPendingCount().catch(() => {});
     if (token) {
@@ -42,43 +40,11 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     }
   }, [token]);
 
-  // Platform-aware automatic reconnect & foreground resume triggers
   useEffect(() => {
     if (!token) return;
-
-    if (Platform.OS === 'web' && typeof window !== 'undefined') {
-      const handleOnline = () => syncManager.syncNow(token);
-      const handleVisibility = () => {
-        if (document.visibilityState === 'visible') {
-          syncManager.syncNow(token);
-        }
-      };
-
-      window.addEventListener('online', handleOnline);
-      document.addEventListener('visibilitychange', handleVisibility);
-
-      return () => {
-        window.removeEventListener('online', handleOnline);
-        document.removeEventListener('visibilitychange', handleVisibility);
-      };
-    }
-
-    const netUnsub = NetInfo.addEventListener((state) => {
-      if (state.isConnected && state.isInternetReachable !== false) {
-        syncManager.syncNow(token);
-      }
+    return subscribeReconnect(() => {
+      syncManager.syncNow(token);
     });
-
-    const appSub = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') {
-        syncManager.syncNow(token);
-      }
-    });
-
-    return () => {
-      netUnsub();
-      appSub.remove();
-    };
   }, [token]);
 
   return (

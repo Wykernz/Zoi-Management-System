@@ -1,7 +1,4 @@
-import { Platform } from 'react-native';
-import type { LocalDatabase } from './types';
-import { webDb } from './webDb';
-import { nativeDb } from './nativeDb';
+import { localDb } from './localDb';
 import { nowIso, todayIsoDate } from '@/theme';
 import type {
   DashboardKpis,
@@ -12,7 +9,7 @@ import type {
   OrderFulfillmentStep,
 } from '@/types/models';
 
-export const localDb: LocalDatabase = Platform.OS === 'web' ? webDb : nativeDb;
+export { localDb };
 
 export function generateUuid(): string {
   if (typeof globalThis.crypto !== 'undefined' && typeof globalThis.crypto.randomUUID === 'function') {
