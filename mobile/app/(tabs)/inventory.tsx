@@ -14,7 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { generateUuid, localDb } from '@/db';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
-import { formatMoney, nowIso, theme } from '@/theme';
+import { LiquidBackdrop } from '@/components/LiquidBackdrop';
+import { formatMoney, glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { InventoryItem } from '@/types/models';
 
 export default function InventoryScreen() {
@@ -97,7 +98,8 @@ export default function InventoryScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <LiquidBackdrop>
+      <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Inventory"
         subtitle="Ingredients & supplies"
@@ -178,38 +180,39 @@ export default function InventoryScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.bg },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: theme.primary, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
-  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  body: { padding: 14, gap: 10, paddingBottom: 32 },
+  safe: { flex: 1, backgroundColor: 'transparent' },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 13, paddingVertical: 7 },
+  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+  body: { padding: 16, gap: 12, paddingBottom: 104 },
   empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },
-  card: { backgroundColor: theme.surface, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: theme.border, gap: 10 },
+  card: { ...glassCard, padding: 16, gap: 10 },
   topRow: { flexDirection: 'row', alignItems: 'flex-start' },
   rowGap: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  name: { fontSize: 15, fontWeight: '700', color: theme.ink },
-  lowBadge: { fontSize: 10, fontWeight: '700', color: theme.danger, backgroundColor: theme.dangerSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6 },
-  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  name: { fontSize: 15, fontWeight: '700', color: theme.ink, letterSpacing: -0.2 },
+  lowBadge: { fontSize: 10, fontWeight: '700', color: theme.danger, backgroundColor: theme.dangerSoft, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999 },
+  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
   meta: { fontSize: 12, color: theme.muted, marginTop: 2 },
-  trash: { padding: 6 },
+  trash: { padding: 8, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.06)' },
   stockRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  stockVal: { fontSize: 18, fontWeight: '800', color: theme.ink },
+  stockVal: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.3 },
   adjustBtns: { flexDirection: 'row', gap: 8 },
-  adjBtn: { backgroundColor: theme.surfaceAlt, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
-  adjText: { fontWeight: '700', color: theme.ink, fontSize: 13 },
-  adjBtnPrimary: { backgroundColor: theme.primarySoft, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10, borderWidth: 1, borderColor: theme.primaryBorder },
-  adjTextPrimary: { fontWeight: '700', color: theme.primary, fontSize: 13 },
-  modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center', padding: 18 },
-  modalCard: { backgroundColor: theme.surface, borderRadius: 20, padding: 20, gap: 10 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: theme.ink, marginBottom: 4 },
-  input: { borderWidth: 1, borderColor: theme.border, backgroundColor: theme.bg, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: theme.ink },
+  adjBtn: { backgroundColor: 'rgba(15, 23, 42, 0.07)', paddingHorizontal: 13, paddingVertical: 7, borderRadius: 999 },
+  adjText: { fontWeight: '600', color: theme.ink, fontSize: 13 },
+  adjBtnPrimary: { backgroundColor: theme.primary, paddingHorizontal: 13, paddingVertical: 7, borderRadius: 999 },
+  adjTextPrimary: { fontWeight: '600', color: '#FFFFFF', fontSize: 13 },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.42)', justifyContent: 'center', padding: 18 },
+  modalCard: { ...glassModal, padding: 22, gap: 10 },
+  modalTitle: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.3, marginBottom: 4 },
+  input: { ...glassInput, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: theme.ink },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
-  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: theme.border },
-  cancelText: { fontWeight: '700', color: theme.muted },
-  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12, backgroundColor: theme.primary },
-  saveText: { fontWeight: '700', color: '#FFFFFF' },
+  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.12)', backgroundColor: 'rgba(255, 255, 255, 0.65)' },
+  cancelText: { fontWeight: '600', color: theme.muted },
+  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: theme.primary },
+  saveText: { fontWeight: '600', color: '#FFFFFF' },
 });

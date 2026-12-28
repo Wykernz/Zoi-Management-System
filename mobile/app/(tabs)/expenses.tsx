@@ -17,7 +17,8 @@ import * as ImagePicker from 'expo-image-picker';
 import { generateUuid, localDb } from '@/db';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
-import { formatMoney, nowIso, theme, todayIsoDate } from '@/theme';
+import { LiquidBackdrop } from '@/components/LiquidBackdrop';
+import { formatMoney, glassCard, glassCardDark, glassInput, glassModal, glassPill, glassPillActive, nowIso, theme, todayIsoDate } from '@/theme';
 import type { Expense } from '@/types/models';
 
 const CATEGORIES = ['ingredients', 'packaging', 'utilities', 'delivery', 'other'];
@@ -132,7 +133,8 @@ export default function ExpensesScreen() {
     .reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <LiquidBackdrop>
+      <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Expenses"
         subtitle={`This month: ${formatMoney(monthTotal)}`}
@@ -216,38 +218,39 @@ export default function ExpensesScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.bg },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: theme.primary, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
-  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  body: { padding: 14, gap: 10, paddingBottom: 32 },
+  safe: { flex: 1, backgroundColor: 'transparent' },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 13, paddingVertical: 7 },
+  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+  body: { padding: 16, gap: 12, paddingBottom: 104 },
   empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: theme.surface, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: theme.border },
-  thumb: { width: 44, height: 44, borderRadius: 10, backgroundColor: theme.surfaceAlt },
+  card: { ...glassCard, flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16 },
+  thumb: { width: 44, height: 44, borderRadius: 12, backgroundColor: theme.surfaceAlt },
   rowGap: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
-  name: { fontSize: 14, fontWeight: '700', color: theme.ink },
-  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  name: { fontSize: 14, fontWeight: '700', color: theme.ink, letterSpacing: -0.2 },
+  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
   meta: { fontSize: 11, color: theme.muted, marginTop: 2 },
   rightCol: { alignItems: 'flex-end', gap: 6 },
-  amount: { fontSize: 14, fontWeight: '800', color: theme.danger },
-  modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center', padding: 18 },
-  modalCard: { backgroundColor: theme.surface, borderRadius: 20, padding: 20, gap: 10 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: theme.ink, marginBottom: 4 },
+  amount: { fontSize: 15, fontWeight: '700', color: theme.danger },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.42)', justifyContent: 'center', padding: 18 },
+  modalCard: { ...glassModal, padding: 22, gap: 10 },
+  modalTitle: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.3, marginBottom: 4 },
   catRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  catChip: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: theme.bg, borderWidth: 1, borderColor: theme.border },
-  catChipActive: { backgroundColor: theme.primarySoft, borderColor: theme.primary },
+  catChip: { ...glassPill, paddingHorizontal: 12, paddingVertical: 6 },
+  catChipActive: { ...glassPillActive },
   catText: { fontSize: 11, fontWeight: '600', color: theme.muted, textTransform: 'capitalize' },
-  catTextActive: { color: theme.primary },
-  input: { borderWidth: 1, borderColor: theme.border, backgroundColor: theme.bg, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: theme.ink },
-  uploadBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: theme.primary, backgroundColor: theme.primarySoft },
-  uploadText: { fontSize: 12, fontWeight: '700', color: theme.primary },
+  catTextActive: { color: '#FFFFFF' },
+  input: { ...glassInput, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: theme.ink },
+  uploadBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, borderRadius: 16, borderWidth: 1, borderStyle: 'dashed', borderColor: 'rgba(10, 10, 12, 0.3)', backgroundColor: 'rgba(255, 255, 255, 0.65)' },
+  uploadText: { fontSize: 12, fontWeight: '600', color: theme.ink },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
-  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: theme.border },
-  cancelText: { fontWeight: '700', color: theme.muted },
-  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12, backgroundColor: theme.primary },
-  saveText: { fontWeight: '700', color: '#FFFFFF' },
+  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.12)', backgroundColor: 'rgba(255, 255, 255, 0.65)' },
+  cancelText: { fontWeight: '600', color: theme.muted },
+  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: theme.primary },
+  saveText: { fontWeight: '600', color: '#FFFFFF' },
 });

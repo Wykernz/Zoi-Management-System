@@ -1,7 +1,6 @@
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SyncStatusBar } from './SyncStatusBar';
-import { theme } from '@/theme';
 
 interface Props {
   title: string;
@@ -31,25 +30,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 12,
-    backgroundColor: theme.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: theme.border,
+    paddingHorizontal: 18,
+    paddingTop: 18,
+    paddingBottom: 14,
+    backgroundColor: 'transparent',
   },
   textWrap: {
     flexShrink: 1,
   },
   title: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: theme.ink,
-    letterSpacing: -0.3,
+    fontSize: 24,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.5,
   },
   subtitle: {
     fontSize: 12,
-    color: theme.muted,
+    fontWeight: '500',
+    color: 'rgba(255, 255, 255, 0.68)',
     marginTop: 2,
   },
   right: {

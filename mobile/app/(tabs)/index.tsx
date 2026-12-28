@@ -14,7 +14,8 @@ import { useAuth } from '@/auth/AuthContext';
 import { useSync } from '@/sync/SyncContext';
 import { computeDashboardKpis, localDb } from '@/db';
 import { ScreenHeader } from '@/components/ScreenHeader';
-import { formatMoney, theme } from '@/theme';
+import { LiquidBackdrop } from '@/components/LiquidBackdrop';
+import { formatMoney, glassCard, glassCardDark, theme } from '@/theme';
 import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep } from '@/types/models';
 
 export default function DashboardScreen() {
@@ -68,16 +69,17 @@ export default function DashboardScreen() {
   const maxTrend = Math.max(1, ...(kpis?.trend.map((t) => t.sales) ?? [1]));
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScreenHeader
-        title="Dashboard"
-        subtitle={`Hi, ${user?.name?.split(' ')[0] ?? 'Owner'}`}
-        right={
-          <Pressable onPress={() => logout()} style={styles.logoutBtn} accessibilityLabel="Sign out">
-            <Ionicons name="log-out-outline" size={18} color={theme.danger} />
-          </Pressable>
-        }
-      />
+    <LiquidBackdrop>
+      <SafeAreaView style={styles.safe} edges={['top']}>
+        <ScreenHeader
+          title="Dashboard"
+          subtitle={`Hi, ${user?.name?.split(' ')[0] ?? 'Owner'}`}
+          right={
+            <Pressable onPress={() => logout()} style={styles.logoutBtn} accessibilityLabel="Sign out">
+              <Ionicons name="log-out-outline" size={17} color="#FCA5A5" />
+            </Pressable>
+          }
+        />
 
       <ScrollView
         contentContainerStyle={styles.body}
@@ -164,7 +166,8 @@ export default function DashboardScreen() {
           )}
         </View>
       </ScrollView>
-    </SafeAreaView>
+      </SafeAreaView>
+    </LiquidBackdrop>
   );
 }
 
@@ -199,68 +202,60 @@ function KpiCard({
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.bg },
-  logoutBtn: { padding: 6, borderRadius: 10, backgroundColor: theme.dangerSoft },
-  body: { padding: 16, gap: 14, paddingBottom: 32 },
+  safe: { flex: 1, backgroundColor: 'transparent' },
+  logoutBtn: { ...glassCardDark, padding: 8 },
+  body: { padding: 16, gap: 12, paddingBottom: 104 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpi: {
+    ...glassCard,
     flexBasis: '48%',
     flexGrow: 1,
-    backgroundColor: theme.surface,
-    borderRadius: 16,
-    padding: 14,
-    borderWidth: 1,
-    borderColor: theme.border,
-    borderTopWidth: 3,
+    padding: 16,
+    borderTopWidth: 2.5,
   },
-  kpiLabel: { fontSize: 10, fontWeight: '700', color: theme.muted, textTransform: 'uppercase' },
-  kpiValue: { fontSize: 19, fontWeight: '800', color: theme.ink, marginTop: 6 },
+  kpiLabel: { fontSize: 10, fontWeight: '700', color: theme.muted, textTransform: 'uppercase', letterSpacing: 0.4 },
+  kpiValue: { fontSize: 20, fontWeight: '700', color: theme.ink, marginTop: 6, letterSpacing: -0.4 },
   kpiSub: { fontSize: 11, color: theme.muted, marginTop: 4 },
   statusRow: { flexDirection: 'row', gap: 10 },
   miniCard: {
+    ...glassCard,
     flex: 1,
-    backgroundColor: theme.surface,
-    borderRadius: 14,
-    padding: 12,
+    borderRadius: 20,
+    padding: 14,
     alignItems: 'center',
-    borderWidth: 1,
-    borderColor: theme.border,
   },
-  miniVal: { fontSize: 18, fontWeight: '800', color: theme.primary },
+  miniVal: { fontSize: 20, fontWeight: '700', color: theme.ink, letterSpacing: -0.4 },
   miniLbl: { fontSize: 10, fontWeight: '600', color: theme.muted, marginTop: 2 },
   card: {
-    backgroundColor: theme.surface,
-    borderRadius: 18,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: theme.border,
+    ...glassCard,
+    padding: 18,
   },
-  cardTitle: { fontSize: 15, fontWeight: '800', color: theme.ink },
+  cardTitle: { fontSize: 15, fontWeight: '700', color: theme.ink, letterSpacing: -0.2 },
   cardSub: { fontSize: 11, color: theme.muted, marginTop: 2 },
-  chart: { flexDirection: 'row', alignItems: 'flex-end', height: 110, gap: 4, marginTop: 14 },
+  chart: { flexDirection: 'row', alignItems: 'flex-end', height: 110, gap: 5, marginTop: 14 },
   barCol: { flex: 1, height: '100%', justifyContent: 'flex-end' },
-  bar: { width: '100%', borderTopLeftRadius: 6, borderTopRightRadius: 6 },
+  bar: { width: '100%', borderRadius: 999 },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  link: { fontSize: 12, fontWeight: '700', color: theme.primary },
+  link: { fontSize: 12, fontWeight: '600', color: theme.accent },
   empty: { fontSize: 13, color: theme.muted, textAlign: 'center', paddingVertical: 16 },
   orderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 10,
+    paddingVertical: 11,
     borderTopWidth: 1,
-    borderTopColor: theme.surfaceAlt,
+    borderTopColor: 'rgba(15, 23, 42, 0.06)',
   },
   refRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  orderRef: { fontSize: 13, fontWeight: '700', color: theme.primary },
+  orderRef: { fontSize: 13, fontWeight: '700', color: theme.ink },
   pendingTag: {
     fontSize: 9,
     fontWeight: '700',
     color: theme.warning,
     backgroundColor: theme.warningSoft,
-    paddingHorizontal: 6,
+    paddingHorizontal: 7,
     paddingVertical: 2,
-    borderRadius: 6,
+    borderRadius: 999,
   },
   orderMeta: { fontSize: 11, color: theme.muted, marginTop: 2 },
-  orderTotal: { fontSize: 13, fontWeight: '800', color: theme.ink },
+  orderTotal: { fontSize: 14, fontWeight: '700', color: theme.ink },
 });

@@ -15,9 +15,9 @@ export default function Root({ children }: { children: React.ReactNode }) {
         {/* iOS Safari Standalone PWA Tags */}
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
         <meta name="apple-mobile-web-app-title" content="Patisserie de Zoi" />
-        <meta name="theme-color" content="#2563EB" />
+        <meta name="theme-color" content="#181818" />
 
         <link rel="manifest" href="/manifest.json" />
         <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
@@ -25,6 +25,26 @@ export default function Root({ children }: { children: React.ReactNode }) {
 
         <title>Patisserie de Zoi</title>
         <ScrollViewStyleReset />
+
+        {/* iOS 26 Liquid Glass typography & backdrop polish */}
+        <style
+          dangerouslySetInnerHTML={{
+            __html: `
+              html, body, #root {
+                background-color: #F4F5F8;
+                font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+                -webkit-font-smoothing: antialiased;
+                -moz-osx-font-smoothing: grayscale;
+              }
+              input, textarea, button {
+                font-family: inherit;
+              }
+              * {
+                -webkit-tap-highlight-color: transparent;
+              }
+            `,
+          }}
+        />
 
         {/* Register Workbox Service Worker for Offline Launch */}
         <script

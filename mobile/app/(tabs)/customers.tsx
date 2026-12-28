@@ -14,7 +14,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { generateUuid, localDb } from '@/db';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
-import { nowIso, theme } from '@/theme';
+import { LiquidBackdrop } from '@/components/LiquidBackdrop';
+import { glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { Customer } from '@/types/models';
 
 export default function CustomersScreen() {
@@ -107,7 +108,8 @@ export default function CustomersScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.safe} edges={['top']}>
+    <LiquidBackdrop>
+      <SafeAreaView style={styles.safe} edges={['top']}>
       <ScreenHeader
         title="Customers"
         subtitle={`${customers.length} saved`}
@@ -182,33 +184,34 @@ export default function CustomersScreen() {
           </View>
         </View>
       </Modal>
-    </SafeAreaView>
+      </SafeAreaView>
+    </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: theme.bg },
-  addBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: theme.primary, paddingHorizontal: 12, paddingVertical: 7, borderRadius: 10 },
-  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '700' },
-  searchWrap: { padding: 14, paddingBottom: 4 },
-  searchInput: { backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: theme.ink },
-  body: { padding: 14, gap: 10, paddingBottom: 32 },
+  safe: { flex: 1, backgroundColor: 'transparent' },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 13, paddingVertical: 7 },
+  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
+  searchWrap: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4 },
+  searchInput: { ...glassCard, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 11, fontSize: 14, color: theme.ink },
+  body: { padding: 16, gap: 12, paddingBottom: 104 },
   empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },
-  card: { flexDirection: 'row', alignItems: 'center', backgroundColor: theme.surface, borderRadius: 16, padding: 14, borderWidth: 1, borderColor: theme.border },
+  card: { ...glassCard, flexDirection: 'row', alignItems: 'center', padding: 16 },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  name: { fontSize: 15, fontWeight: '700', color: theme.ink },
-  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 6 },
+  name: { fontSize: 15, fontWeight: '700', color: theme.ink, letterSpacing: -0.2 },
+  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
   meta: { fontSize: 12, color: theme.muted, marginTop: 2 },
   addr: { fontSize: 11, color: theme.muted, marginTop: 2 },
   actions: { flexDirection: 'row', gap: 6 },
-  iconBtn: { padding: 8, borderRadius: 10, backgroundColor: theme.bg },
-  modalBg: { flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center', padding: 18 },
-  modalCard: { backgroundColor: theme.surface, borderRadius: 20, padding: 20, gap: 10 },
-  modalTitle: { fontSize: 18, fontWeight: '800', color: theme.ink, marginBottom: 4 },
-  input: { borderWidth: 1, borderColor: theme.border, backgroundColor: theme.bg, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, fontSize: 14, color: theme.ink },
+  iconBtn: { padding: 8, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.06)' },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.42)', justifyContent: 'center', padding: 18 },
+  modalCard: { ...glassModal, padding: 22, gap: 10 },
+  modalTitle: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.3, marginBottom: 4 },
+  input: { ...glassInput, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: theme.ink },
   modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
-  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 12, borderWidth: 1, borderColor: theme.border },
-  cancelText: { fontWeight: '700', color: theme.muted },
-  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 12, backgroundColor: theme.primary },
-  saveText: { fontWeight: '700', color: '#FFFFFF' },
+  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.12)', backgroundColor: 'rgba(255, 255, 255, 0.65)' },
+  cancelText: { fontWeight: '600', color: theme.muted },
+  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: theme.primary },
+  saveText: { fontWeight: '600', color: '#FFFFFF' },
 });

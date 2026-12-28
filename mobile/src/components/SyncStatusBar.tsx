@@ -2,44 +2,44 @@ import React from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSync } from '@/sync/SyncContext';
-import { theme } from '@/theme';
+import { glassCardDark } from '@/theme';
 
 export function SyncStatusBar() {
   const { status, pendingCount, triggerSync } = useSync();
 
   const config = (() => {
     if (status === 'waking') {
-      return { bg: theme.warningSoft, fg: theme.warning, label: 'Waking server...' };
+      return { dot: '#FBBF24', fg: '#FEF3C7', label: 'Waking server...' };
     }
     if (status === 'syncing') {
-      return { bg: theme.primarySoft, fg: theme.primary, label: 'Syncing...' };
+      return { dot: '#60A5FA', fg: '#DBEAFE', label: 'Syncing...' };
     }
     if (status === 'offline') {
       return {
-        bg: theme.warningSoft,
-        fg: theme.warning,
-        label: pendingCount > 0 ? `Offline · ${pendingCount} saved locally` : 'Offline · Saved locally',
+        dot: '#FBBF24',
+        fg: '#FEF3C7',
+        label: pendingCount > 0 ? `Offline · ${pendingCount}` : 'Offline',
       };
     }
     if (status === 'error') {
       return {
-        bg: theme.dangerSoft,
-        fg: theme.danger,
-        label: pendingCount > 0 ? `Sync retry (${pendingCount} pending)` : 'Tap to retry sync',
+        dot: '#F87171',
+        fg: '#FEE2E2',
+        label: pendingCount > 0 ? `Retry (${pendingCount})` : 'Retry sync',
       };
     }
     if (pendingCount > 0) {
-      return { bg: theme.primarySoft, fg: theme.primary, label: `${pendingCount} pending sync` };
+      return { dot: '#60A5FA', fg: '#DBEAFE', label: `${pendingCount} pending` };
     }
-    return { bg: theme.successSoft, fg: theme.success, label: 'All synced' };
+    return { dot: '#4ADE80', fg: '#FFFFFF', label: 'All synced' };
   })();
 
   return (
-    <Pressable onPress={() => triggerSync()} style={[styles.chip, { backgroundColor: config.bg }]}>
+    <Pressable onPress={() => triggerSync()} style={styles.chip}>
       {status === 'syncing' || status === 'waking' ? (
         <ActivityIndicator size="small" color={config.fg} />
       ) : (
-        <View style={[styles.dot, { backgroundColor: config.fg }]} />
+        <View style={[styles.dot, { backgroundColor: config.dot }]} />
       )}
       <Text style={[styles.label, { color: config.fg }]}>{config.label}</Text>
       <Ionicons name="refresh" size={12} color={config.fg} />
@@ -49,12 +49,12 @@ export function SyncStatusBar() {
 
 const styles = StyleSheet.create({
   chip: {
+    ...glassCardDark,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
   },
   dot: {
     width: 7,
@@ -64,5 +64,6 @@ const styles = StyleSheet.create({
   label: {
     fontSize: 11,
     fontWeight: '600',
+    letterSpacing: -0.1,
   },
 });
