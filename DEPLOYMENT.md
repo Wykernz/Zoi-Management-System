@@ -1,66 +1,72 @@
-# Deploying Zoi Management System to Render + Neon
+# Patisserie de Zoi — Production Deployment Guide (Render + Supabase)
 
-This repository is pre-configured for one-click deployment on **Render** (Docker Web Service) backed by **Neon** (serverless PostgreSQL).
-
----
-
-## Step 1 — Create Your Free Neon PostgreSQL Database
-
-1. Go to [https://console.neon.tech](https://console.neon.tech) and sign in (or create a free account).
-2. Click **New Project**:
-   - **Project name:** `zoi-management`
-   - **Region:** Choose the closest region (e.g., Singapore `ap-southeast-1`)
-3. Once created, open **Connect** and copy the **Connection string** (it looks like):
-   ```
-   postgresql://neondb_owner:xxxx@ep-xxxx-pooler.ap-southeast-1.aws.neon.tech/neondb?sslmode=require
-   ```
-   Keep this handy for Step 3 (`DATABASE_URL`).
+This repository is split into two clean modules:
+- **`/backend`** — Laravel 13 REST API + Sanctum + Delta Sync Engine (Dockerized PHP-FPM + Nginx)
+- **`/mobile`** — Offline-First Expo App (iOS Safari PWA + Native Android/iOS)
 
 ---
 
-## Step 2 — Push Your Code to GitHub
+## Step 1 — Set Up Free Supabase (PostgreSQL + Storage)
 
-If you haven't pushed this repository to GitHub yet:
-
-1. Create a new **private** repository on [https://github.com/new](https://github.com/new) named `zoi-management-system` (do **not** add a README or `.gitignore`).
-2. Run these commands inside `d:\VsCode\Projects\Zoi Management System`:
-   ```powershell
-   git remote add origin https://github.com/<YOUR-USERNAME>/zoi-management-system.git
-   git push -u origin main
-   ```
-
----
-
-## Step 3 — Deploy on Render (Using `render.yaml`)
-
-1. Go to [https://dashboard.render.com](https://dashboard.render.com) and sign in with GitHub.
-2. Click **New +** → **Blueprint**.
-3. Select your `zoi-management-system` repository. Render will automatically detect `render.yaml` and `Dockerfile`.
-4. Fill in the required secret Environment Variables when prompted:
-
-   | Variable | Value |
-   | :--- | :--- |
-   | `APP_URL` | Your Render URL (e.g. `https://zoi-management-system.onrender.com`) |
-   | `APP_KEY` | Generate locally with `php artisan key:generate --show` (starts with `base64:`) |
-   | `DATABASE_URL` | Paste your **Neon** PostgreSQL connection string from Step 1 |
-   | `ADMIN_NAME` | `Zoi Owner` |
-   | `ADMIN_EMAIL` | Your login email (e.g. `zoiebernate@gmail.com`) |
-   | `ADMIN_PASSWORD` | Your strong login password |
-
-5. Click **Apply**. Render will:
-   - Build Tailwind CSS & Alpine.js with Vite
-   - Install PHP 8.4 + PostgreSQL (`pdo_pgsql`) extensions
-   - Automatically run `php artisan migrate --force` on your Neon database
-   - Seed baseline settings (`ProductionSeeder`)
-   - Create your admin account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`
-
-6. Once Render shows **Live**, open your `https://zoi-management-system.onrender.com` URL and sign in!
+1. Go to [https://supabase.com](https://supabase.com) → **New Project** (e.g. `patisserie-de-zoi`, region **Singapore `ap-southeast-1`**).
+2. **Copy PostgreSQL Connection String:**
+   - Click **Connect** → choose **Transaction Pooler** (or **Direct** IPv4) → copy the `postgresql://...` URI.
+   - This becomes `DATABASE_URL` on Render.
+3. **Create Public Storage Bucket (`zoi-uploads`):**
+   - Go to **Storage** → **New Bucket** → name it **`zoi-uploads`**, toggle **Public bucket = ON**.
+4. **Create S3 Access Keys for Laravel:**
+   - Go to **Project Settings** → **Storage** → **S3 Access Keys** → **New access key**.
+   - Note:
+     - `AWS_ACCESS_KEY_ID` = Access Key ID
+     - `AWS_SECRET_ACCESS_KEY` = Secret Access Key
+     - `AWS_DEFAULT_REGION` = your project region (e.g. `ap-southeast-1`)
+     - `AWS_BUCKET` = `zoi-uploads`
+     - `AWS_ENDPOINT` = `https://<PROJECT_REF>.supabase.co/storage/v1/s3`
+     - `AWS_URL` = `https://<PROJECT_REF>.supabase.co/storage/v1/object/public/zoi-uploads`
+     - `AWS_USE_PATH_STYLE_ENDPOINT` = `true`
 
 ---
 
-## Important Production Notes
+## Step 2 — Deploy `/backend` on Render (Free Tier)
 
-- **Never commit `.env`** — all production secrets live only in Render's Environment tab.
-- **After first login:** You may remove `ADMIN_PASSWORD` from Render's Environment tab (your account is already saved in Neon).
-- **Product Images on Render Free Tier:** Render's free tier uses an ephemeral filesystem (uploaded files in `storage/app/public` reset on redeploy). If you upload many product photos in production, attach a Render Persistent Disk mounted at `/var/www/html/storage/app/public` or configure S3/Cloudflare R2 storage.
-- **Health Check:** Render automatically monitors `/up`.
+1. Go to [https://dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint**.
+2. Select **`Wykernz/Zoi-Management-System`** (branch: `main`). Render detects `render.yaml` (`rootDir: backend`).
+3. Fill in the secret environment variables:
+   - `APP_URL`: `https://zoi-management-api.onrender.com`
+   - `APP_KEY`: generate with `php backend/artisan key:generate --show`
+   - `FRONTEND_URL`: your deployed Vercel/Netlify PWA URL (comma-separated if multiple)
+   - `DATABASE_URL`: Supabase PostgreSQL connection string
+   - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT`, `AWS_URL` from Step 1
+   - `ADMIN_EMAIL`: `zoiebernate@gmail.com`
+   - `ADMIN_PASSWORD`: your strong owner password
+4. Click **Apply**. On boot, `backend/docker/entrypoint.sh`:
+   - Configures Nginx on Render's `$PORT` with **`client_max_body_size 16M`**
+   - Configures PHP-FPM with **`upload_max_filesize = 12M` / `post_max_size = 16M`**
+   - Caches config & routes
+   - Runs `php artisan migrate --force` and seeds baseline settings
+   - Creates your owner account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`
+
+---
+
+## Step 3 — Verify Live Backend
+
+```bash
+# 1. Health check (Render monitors this automatically)
+curl https://zoi-management-api.onrender.com/api/health
+# Expected: {"status":"ok","app":"Patisserie de Zoi","database":"ok",...}
+
+# 2. Sign in for Sanctum token
+curl -X POST https://zoi-management-api.onrender.com/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"zoiebernate@gmail.com","password":"<YOUR_PASSWORD>","device_name":"smoke-test"}'
+
+# 3. Verify Supabase Storage upload (up to 10 MB)
+curl -X POST https://zoi-management-api.onrender.com/api/uploads \
+  -H "Authorization: Bearer <TOKEN>" \
+  -F "folder=products" \
+  -F "file=@sample.jpg"
+
+# 4. Verify Delta Sync pull
+curl "https://zoi-management-api.onrender.com/api/sync/pull" \
+  -H "Authorization: Bearer <TOKEN>"
+```
