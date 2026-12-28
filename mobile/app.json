@@ -1,0 +1,42 @@
+{
+  "expo": {
+    "name": "Patisserie de Zoi",
+    "slug": "patisserie-de-zoi",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "zoi",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F6F9FC",
+    "primaryColor": "#2563EB",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.patisseriedezoi.app"
+    },
+    "android": {
+      "package": "com.patisseriedezoi.app"
+    },
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "name": "Patisserie de Zoi",
+      "shortName": "Zoi",
+      "themeColor": "#2563EB",
+      "backgroundColor": "#F6F9FC",
+      "lang": "en"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Patisserie de Zoi to select product photos and receipts."
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": false
+    }
+  }
+}

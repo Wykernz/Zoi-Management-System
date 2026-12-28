@@ -1,0 +1,210 @@
+import Dexie, { type Table } from 'dexie';
+import type { LocalDatabase } from './types';
+import type {
+  BaseRecord,
+  OutboxMutation,
+  PendingUpload,
+  SyncEntityName,
+} from '@/types/models';
+
+const MAX_ATTEMPTS = 5;
+
+class ZoiWebDatabase extends Dexie {
+  customers!: Table<BaseRecord, string>;
+  products!: Table<BaseRecord, string>;
+  product_variants!: Table<BaseRecord, string>;
+  orders!: Table<BaseRecord, string>;
+  order_items!: Table<BaseRecord, string>;
+  order_fulfillment_steps!: Table<BaseRecord, string>;
+  payments!: Table<BaseRecord, string>;
+  expenses!: Table<BaseRecord, string>;
+  inventory_items!: Table<BaseRecord, string>;
+  sync_outbox!: Table<OutboxMutation, string>;
+  pending_uploads!: Table<PendingUpload, string>;
+  sync_meta!: Table<{ key: string; value: string }, string>;
+
+  constructor() {
+    super('patisserie_de_zoi_offline_v1');
+
+    this.version(1).stores({
+      customers: 'id, updated_at, deleted_at',
+      products: 'id, updated_at, deleted_at',
+      product_variants: 'id, updated_at, deleted_at',
+      orders: 'id, updated_at, deleted_at',
+      order_items: 'id, updated_at, deleted_at',
+      order_fulfillment_steps: 'id, updated_at, deleted_at',
+      payments: 'id, updated_at, deleted_at',
+      expenses: 'id, updated_at, deleted_at',
+      inventory_items: 'id, updated_at, deleted_at',
+      sync_outbox: 'idempotency_key, entity, record_id, created_at',
+      pending_uploads: 'id, entity, record_id, created_at',
+      sync_meta: 'key',
+    });
+  }
+}
+
+let dbInstance: ZoiWebDatabase | null = null;
+
+function getDb(): ZoiWebDatabase {
+  if (!dbInstance) {
+    dbInstance = new ZoiWebDatabase();
+  }
+  return dbInstance;
+}
+
+function tableFor(db: ZoiWebDatabase, entity: SyncEntityName): Table<BaseRecord, string> {
+  return db[entity];
+}
+
+export const webDb: LocalDatabase = {
+  async init() {
+    await getDb().open();
+  },
+
+  async list<T extends BaseRecord>(entity: SyncEntityName): Promise<T[]> {
+    const rows = await tableFor(getDb(), entity).toArray();
+    return rows.filter((row) => !row.deleted_at) as T[];
+  },
+
+  async getById<T extends BaseRecord>(entity: SyncEntityName, id: string): Promise<T | null> {
+    const row = await tableFor(getDb(), entity).get(id);
+    if (!row || row.deleted_at) return null;
+    return row as T;
+  },
+
+  async put<T extends BaseRecord>(entity: SyncEntityName, record: T): Promise<void> {
+    await tableFor(getDb(), entity).put(record);
+  },
+
+  async bulkPut<T extends BaseRecord>(entity: SyncEntityName, records: T[]): Promise<void> {
+    if (records.length === 0) return;
+    await tableFor(getDb(), entity).bulkPut(records);
+  },
+
+  async applyServerChanges(changes): Promise<void> {
+    const db = getDb();
+    const entities = Object.keys(changes) as SyncEntityName[];
+    for (const entity of entities) {
+      const records = changes[entity];
+      if (!records || records.length === 0) continue;
+      const cleaned = records.map((r) => ({ ...r, _pending: false }));
+      await tableFor(db, entity).bulkPut(cleaned);
+    }
+  },
+
+  async enqueueMutation(mutation): Promise<void> {
+    await getDb().sync_outbox.put({
+      ...mutation,
+      attempts: 0,
+      next_retry_at: 0,
+      last_error: null,
+      created_at: Date.now(),
+    });
+  },
+
+  async getPendingMutations(): Promise<OutboxMutation[]> {
+    const now = Date.now();
+    const all = await getDb().sync_outbox.orderBy('created_at').toArray();
+    return all.filter((m) => m.attempts < MAX_ATTEMPTS && m.next_retry_at <= now);
+  },
+
+  async getPendingMutationCount(): Promise<number> {
+    return getDb().sync_outbox.count();
+  },
+
+  async markMutationDone(idempotencyKey: string): Promise<void> {
+    await getDb().sync_outbox.delete(idempotencyKey);
+  },
+
+  async recordMutationFailure(idempotencyKey: string, errorMessage: string): Promise<void> {
+    const db = getDb();
+    const existing = await db.sync_outbox.get(idempotencyKey);
+    if (!existing) return;
+    const attempts = existing.attempts + 1;
+    const backoffMs = Math.min(60_000 * 5, Math.pow(2, attempts) * 2000);
+    await db.sync_outbox.put({
+      ...existing,
+      attempts,
+      next_retry_at: Date.now() + backoffMs,
+      last_error: errorMessage,
+    });
+  },
+
+  async patchOutboxRecordField(entity, recordId, field, value): Promise<void> {
+    const db = getDb();
+    const items = await db.sync_outbox
+      .where('record_id')
+      .equals(recordId)
+      .filter((m) => m.entity === entity)
+      .toArray();
+    for (const item of items) {
+      await db.sync_outbox.put({
+        ...item,
+        data: { ...item.data, [field]: value },
+      });
+    }
+  },
+
+  async enqueueUpload(upload): Promise<void> {
+    await getDb().pending_uploads.put({
+      ...upload,
+      attempts: 0,
+      next_retry_at: 0,
+      created_at: Date.now(),
+    });
+  },
+
+  async getPendingUploads(): Promise<PendingUpload[]> {
+    const now = Date.now();
+    const all = await getDb().pending_uploads.orderBy('created_at').toArray();
+    return all.filter((u) => u.attempts < MAX_ATTEMPTS && u.next_retry_at <= now);
+  },
+
+  async getPendingUploadCount(): Promise<number> {
+    return getDb().pending_uploads.count();
+  },
+
+  async removeUpload(id: string): Promise<void> {
+    await getDb().pending_uploads.delete(id);
+  },
+
+  async recordUploadFailure(id: string): Promise<void> {
+    const db = getDb();
+    const existing = await db.pending_uploads.get(id);
+    if (!existing) return;
+    const attempts = existing.attempts + 1;
+    const backoffMs = Math.min(60_000 * 5, Math.pow(2, attempts) * 2000);
+    await db.pending_uploads.put({
+      ...existing,
+      attempts,
+      next_retry_at: Date.now() + backoffMs,
+    });
+  },
+
+  async getMeta(key: string): Promise<string | null> {
+    const row = await getDb().sync_meta.get(key);
+    return row?.value ?? null;
+  },
+
+  async setMeta(key: string, value: string): Promise<void> {
+    await getDb().sync_meta.put({ key, value });
+  },
+
+  async clearAllData(): Promise<void> {
+    const db = getDb();
+    await Promise.all([
+      db.customers.clear(),
+      db.products.clear(),
+      db.product_variants.clear(),
+      db.orders.clear(),
+      db.order_items.clear(),
+      db.order_fulfillment_steps.clear(),
+      db.payments.clear(),
+      db.expenses.clear(),
+      db.inventory_items.clear(),
+      db.sync_outbox.clear(),
+      db.pending_uploads.clear(),
+      db.sync_meta.clear(),
+    ]);
+  },
+};

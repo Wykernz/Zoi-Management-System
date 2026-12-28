@@ -1,0 +1,266 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useAuth } from '@/auth/AuthContext';
+import { useSync } from '@/sync/SyncContext';
+import { computeDashboardKpis, localDb } from '@/db';
+import { ScreenHeader } from '@/components/ScreenHeader';
+import { formatMoney, theme } from '@/theme';
+import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep } from '@/types/models';
+
+export default function DashboardScreen() {
+  const { user, logout } = useAuth();
+  const { dataVersion, triggerSync, status } = useSync();
+  const router = useRouter();
+  const [kpis, setKpis] = useState<DashboardKpis | null>(null);
+  const [recentOrders, setRecentOrders] = useState<
+    Array<Order & { customerName: string; progress: number }>
+  >([]);
+
+  const loadLocal = useCallback(async () => {
+    const [orders, expenses, inventory, customers, steps] = await Promise.all([
+      localDb.list<Order>('orders'),
+      localDb.list<Expense>('expenses'),
+      localDb.list<InventoryItem>('inventory_items'),
+      localDb.list<Customer>('customers'),
+      localDb.list<OrderFulfillmentStep>('order_fulfillment_steps'),
+    ]);
+
+    setKpis(computeDashboardKpis(orders, expenses, inventory));
+
+    const customerMap = new Map(customers.map((c) => [c.id, c.name]));
+    const stepsByOrder = new Map<string, OrderFulfillmentStep[]>();
+    steps.forEach((s) => {
+      const list = stepsByOrder.get(s.order_id) ?? [];
+      list.push(s);
+      stepsByOrder.set(s.order_id, list);
+    });
+
+    const sorted = [...orders]
+      .sort((a, b) => (b.created_at ?? b.updated_at).localeCompare(a.created_at ?? a.updated_at))
+      .slice(0, 6)
+      .map((o) => {
+        const orderSteps = stepsByOrder.get(o.id) ?? [];
+        const done = orderSteps.filter((s) => s.is_completed).length;
+        const progress = orderSteps.length > 0 ? Math.round((done / orderSteps.length) * 100) : 0;
+        return {
+          ...o,
+          customerName: customerMap.get(o.customer_id) ?? 'Customer',
+          progress,
+        };
+      });
+    setRecentOrders(sorted);
+  }, []);
+
+  useEffect(() => {
+    loadLocal();
+  }, [loadLocal, dataVersion]);
+
+  const maxTrend = Math.max(1, ...(kpis?.trend.map((t) => t.sales) ?? [1]));
+
+  return (
+    <SafeAreaView style={styles.safe} edges={['top']}>
+      <ScreenHeader
+        title="Dashboard"
+        subtitle={`Hi, ${user?.name?.split(' ')[0] ?? 'Owner'}`}
+        right={
+          <Pressable onPress={() => logout()} style={styles.logoutBtn} accessibilityLabel="Sign out">
+            <Ionicons name="log-out-outline" size={18} color={theme.danger} />
+          </Pressable>
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={styles.body}
+        refreshControl={
+          <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
+        }
+      >
+        {/* KPI Grid */}
+        <View style={styles.grid}>
+          <KpiCard label="Sales Today" value={formatMoney(kpis?.sales_today)} sub={`${kpis?.completed_orders ?? 0} completed total`} tone="primary" />
+          <KpiCard label="Sales This Month" value={formatMoney(kpis?.sales_this_month)} sub={`${kpis?.total_orders ?? 0} active orders`} tone="accent" />
+          <KpiCard label="Expenses (Month)" value={formatMoney(kpis?.expenses_this_month)} sub={`Today: ${formatMoney(kpis?.expenses_today)}`} tone="warning" />
+          <KpiCard label="Net Profit (Month)" value={formatMoney(kpis?.net_profit_this_month)} sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`} tone={(kpis?.net_profit_this_month ?? 0) >= 0 ? 'success' : 'danger'} />
+        </View>
+
+        {/* Quick Status Row */}
+        <View style={styles.statusRow}>
+          <Pressable onPress={() => router.push('/(tabs)/orders')} style={styles.miniCard}>
+            <Text style={styles.miniVal}>{kpis?.pending_orders ?? 0}</Text>
+            <Text style={styles.miniLbl}>Pending Orders</Text>
+          </Pressable>
+          <Pressable onPress={() => router.push('/(tabs)/orders')} style={styles.miniCard}>
+            <Text style={styles.miniVal}>{kpis?.unpaid_orders_count ?? 0}</Text>
+            <Text style={styles.miniLbl}>Unpaid Orders</Text>
+          </Pressable>
+          <Pressable onPress={() => router.push('/(tabs)/inventory')} style={styles.miniCard}>
+            <Text style={[styles.miniVal, (kpis?.low_stock_count ?? 0) > 0 && { color: theme.danger }]}>
+              {kpis?.low_stock_count ?? 0}
+            </Text>
+            <Text style={styles.miniLbl}>Low Stock</Text>
+          </Pressable>
+        </View>
+
+        {/* 14-Day Sales Chart */}
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>14-Day Sales Trend</Text>
+          <Text style={styles.cardSub}>Computed locally so totals update immediately offline</Text>
+          <View style={styles.chart}>
+            {(kpis?.trend ?? []).map((point) => {
+              const h = point.sales > 0 ? Math.max(8, Math.round((point.sales / maxTrend) * 100)) : 4;
+              return (
+                <View key={point.date} style={styles.barCol}>
+                  <View
+                    style={[
+                      styles.bar,
+                      {
+                        height: `${h}%`,
+                        backgroundColor: point.sales > 0 ? theme.primary : theme.surfaceAlt,
+                      },
+                    ]}
+                  />
+                </View>
+              );
+            })}
+          </View>
+        </View>
+
+        {/* Recent Orders */}
+        <View style={styles.card}>
+          <View style={styles.rowBetween}>
+            <Text style={styles.cardTitle}>Recent Orders</Text>
+            <Pressable onPress={() => router.push('/(tabs)/orders')}>
+              <Text style={styles.link}>View all →</Text>
+            </Pressable>
+          </View>
+
+          {recentOrders.length === 0 ? (
+            <Text style={styles.empty}>No orders yet. Create one in the Orders tab.</Text>
+          ) : (
+            recentOrders.map((order) => (
+              <Pressable key={order.id} onPress={() => router.push('/(tabs)/orders')} style={styles.orderRow}>
+                <View style={{ flex: 1 }}>
+                  <View style={styles.refRow}>
+                    <Text style={styles.orderRef}>{order.order_reference}</Text>
+                    {order._pending ? <Text style={styles.pendingTag}>Pending Sync</Text> : null}
+                  </View>
+                  <Text style={styles.orderMeta}>
+                    {order.customerName} · {order.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'} · {order.progress}% checklist
+                  </Text>
+                </View>
+                <Text style={styles.orderTotal}>{formatMoney(order.total_amount)}</Text>
+              </Pressable>
+            ))
+          )}
+        </View>
+      </ScrollView>
+    </SafeAreaView>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  sub,
+  tone,
+}: {
+  label: string;
+  value: string;
+  sub: string;
+  tone: 'primary' | 'accent' | 'warning' | 'success' | 'danger';
+}) {
+  const accentColor =
+    tone === 'accent'
+      ? theme.accent
+      : tone === 'warning'
+        ? theme.warning
+        : tone === 'success'
+          ? theme.success
+          : tone === 'danger'
+            ? theme.danger
+            : theme.primary;
+  return (
+    <View style={[styles.kpi, { borderTopColor: accentColor }]}>
+      <Text style={styles.kpiLabel}>{label}</Text>
+      <Text style={styles.kpiValue}>{value}</Text>
+      <Text style={styles.kpiSub}>{sub}</Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: theme.bg },
+  logoutBtn: { padding: 6, borderRadius: 10, backgroundColor: theme.dangerSoft },
+  body: { padding: 16, gap: 14, paddingBottom: 32 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
+  kpi: {
+    flexBasis: '48%',
+    flexGrow: 1,
+    backgroundColor: theme.surface,
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: theme.border,
+    borderTopWidth: 3,
+  },
+  kpiLabel: { fontSize: 10, fontWeight: '700', color: theme.muted, textTransform: 'uppercase' },
+  kpiValue: { fontSize: 19, fontWeight: '800', color: theme.ink, marginTop: 6 },
+  kpiSub: { fontSize: 11, color: theme.muted, marginTop: 4 },
+  statusRow: { flexDirection: 'row', gap: 10 },
+  miniCard: {
+    flex: 1,
+    backgroundColor: theme.surface,
+    borderRadius: 14,
+    padding: 12,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  miniVal: { fontSize: 18, fontWeight: '800', color: theme.primary },
+  miniLbl: { fontSize: 10, fontWeight: '600', color: theme.muted, marginTop: 2 },
+  card: {
+    backgroundColor: theme.surface,
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: theme.border,
+  },
+  cardTitle: { fontSize: 15, fontWeight: '800', color: theme.ink },
+  cardSub: { fontSize: 11, color: theme.muted, marginTop: 2 },
+  chart: { flexDirection: 'row', alignItems: 'flex-end', height: 110, gap: 4, marginTop: 14 },
+  barCol: { flex: 1, height: '100%', justifyContent: 'flex-end' },
+  bar: { width: '100%', borderTopLeftRadius: 6, borderTopRightRadius: 6 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  link: { fontSize: 12, fontWeight: '700', color: theme.primary },
+  empty: { fontSize: 13, color: theme.muted, textAlign: 'center', paddingVertical: 16 },
+  orderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    borderTopWidth: 1,
+    borderTopColor: theme.surfaceAlt,
+  },
+  refRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  orderRef: { fontSize: 13, fontWeight: '700', color: theme.primary },
+  pendingTag: {
+    fontSize: 9,
+    fontWeight: '700',
+    color: theme.warning,
+    backgroundColor: theme.warningSoft,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  orderMeta: { fontSize: 11, color: theme.muted, marginTop: 2 },
+  orderTotal: { fontSize: 13, fontWeight: '800', color: theme.ink },
+});
