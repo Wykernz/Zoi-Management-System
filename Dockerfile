@@ -43,7 +43,7 @@ RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' /etc/apache2/sites-av
     && a2enconf laravel
 
 # Production PHP OPcache & upload settings
-RUN printf 'opcache.enable=1\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=10000\nopcache.validate_timestamps=0\nupload_max_filesize=8M\npost_max_size=12M\n' > /usr/local/etc/php/conf.d/zoi-production.ini
+RUN printf 'opcache.enable=1\nopcache.memory_consumption=128\nopcache.interned_strings_buffer=16\nopcache.max_accelerated_files=10000\nopcache.validate_timestamps=0\nupload_max_filesize=12M\npost_max_size=16M\n' > /usr/local/etc/php/conf.d/zoi-production.ini
 
 # Install Composer
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer

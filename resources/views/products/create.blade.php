@@ -58,7 +58,7 @@
                             accept="image/jpeg,image/png,image/webp"
                             class="mt-1 block w-full text-sm text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-forest-soft file:px-3 file:py-2 file:text-xs file:font-semibold file:text-forest hover:file:bg-forest hover:file:text-white"
                         >
-                        <p class="mt-1 text-xs text-gray-400">Auto-compressed (~40 KB) &amp; saved permanently in MySQL.</p>
+                        <p class="mt-1 text-xs text-gray-400">JPG, PNG, or WebP up to 10 MB · Auto-compressed (~40 KB) &amp; saved permanently in MySQL.</p>
                     </div>
                     <div>
                         <label for="image_url" class="block text-sm font-medium text-gray-700">Or Paste Image URL (optional)</label>

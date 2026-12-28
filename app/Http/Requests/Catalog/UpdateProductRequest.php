@@ -19,7 +19,7 @@ class UpdateProductRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:1000'],
-            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'image' => ['nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:10240'],
             'image_url' => ['nullable', 'url:http,https', 'max:255'],
             'remove_image' => ['nullable', 'boolean'],
             'is_available' => ['nullable', 'boolean'],
@@ -38,6 +38,7 @@ class UpdateProductRequest extends FormRequest
     public function messages(): array
     {
         return [
+            'image.max' => 'Product image must not exceed 10 MB.',
             'variants.min' => 'Please keep at least one product variant or size.',
             'variants.*.name.required' => 'Each variant needs a name (e.g., Box of 6, Medium Tray).',
             'variants.*.price.required' => 'Each variant needs a price.',
