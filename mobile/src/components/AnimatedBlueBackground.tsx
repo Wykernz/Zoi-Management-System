@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import Animated, {
   Easing,
   ReduceMotion,
@@ -16,25 +16,79 @@ interface Props {
 
 const SINE_EASE = Easing.inOut(Easing.sin);
 
-export function AnimatedBlueBackground({ children }: Props) {
-  // 1.5x lively fluid sinusoidal drift (4.5s – 7.5s per cycle)
-  const orb1X = useSharedValue(-38);
-  const orb1Y = useSharedValue(-24);
-  const orb1S = useSharedValue(1);
-  const orb1O = useSharedValue(0.85);
+function LayeredOrb({
+  size,
+  outerColor,
+  midColor,
+  coreColor,
+  style,
+  animatedStyle,
+}: {
+  size: number;
+  outerColor: string;
+  midColor: string;
+  coreColor: string;
+  style: any;
+  animatedStyle: any;
+}) {
+  const midSize = size * 0.66;
+  const coreSize = size * 0.36;
+  return (
+    <Animated.View
+      style={[
+        styles.orbBase,
+        {
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: outerColor,
+        },
+        style,
+        animatedStyle,
+      ]}
+    >
+      <View
+        style={{
+          width: midSize,
+          height: midSize,
+          borderRadius: midSize / 2,
+          backgroundColor: midColor,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <View
+          style={{
+            width: coreSize,
+            height: coreSize,
+            borderRadius: coreSize / 2,
+            backgroundColor: coreColor,
+          }}
+        />
+      </View>
+    </Animated.View>
+  );
+}
 
-  const orb2X = useSharedValue(42);
-  const orb2Y = useSharedValue(28);
-  const orb2S = useSharedValue(0.95);
+export function AnimatedBlueBackground({ children }: Props) {
+  // 1.5x lively fluid sinusoidal drift (4.5s – 7.2s per cycle), ReduceMotion.Never for testing
+  const orb1X = useSharedValue(-80);
+  const orb1Y = useSharedValue(-40);
+  const orb1S = useSharedValue(0.95);
+  const orb1O = useSharedValue(0.8);
+
+  const orb2X = useSharedValue(75);
+  const orb2Y = useSharedValue(45);
+  const orb2S = useSharedValue(0.9);
   const orb2O = useSharedValue(0.75);
 
-  const orb3X = useSharedValue(-24);
-  const orb3Y = useSharedValue(34);
-  const orb3S = useSharedValue(1.06);
-  const orb3O = useSharedValue(0.7);
+  const orb3X = useSharedValue(-55);
+  const orb3Y = useSharedValue(70);
+  const orb3S = useSharedValue(1.08);
+  const orb3O = useSharedValue(0.72);
 
-  const orb4X = useSharedValue(30);
-  const orb4Y = useSharedValue(-30);
+  const orb4X = useSharedValue(65);
+  const orb4Y = useSharedValue(-55);
   const orb4S = useSharedValue(0.92);
   const orb4O = useSharedValue(0.82);
 
@@ -42,32 +96,32 @@ export function AnimatedBlueBackground({ children }: Props) {
     const cfg = (duration: number) => ({
       duration,
       easing: SINE_EASE,
-      reduceMotion: ReduceMotion.System,
+      reduceMotion: ReduceMotion.Never,
     });
 
-    // Electric Sapphire (~5.2s cycle)
-    orb1X.value = withRepeat(withTiming(46, cfg(5200)), -1, true);
-    orb1Y.value = withRepeat(withTiming(56, cfg(6400)), -1, true);
-    orb1S.value = withRepeat(withTiming(1.18, cfg(5800)), -1, true);
-    orb1O.value = withRepeat(withTiming(1, cfg(4600)), -1, true);
+    // Electric Sapphire (~4.8s cycle)
+    orb1X.value = withRepeat(withTiming(95, cfg(4800)), -1, true);
+    orb1Y.value = withRepeat(withTiming(110, cfg(5900)), -1, true);
+    orb1S.value = withRepeat(withTiming(1.22, cfg(5400)), -1, true);
+    orb1O.value = withRepeat(withTiming(1, cfg(4500)), -1, true);
 
-    // Soft Baby-Blue (~6.2s cycle)
-    orb2X.value = withRepeat(withTiming(-52, cfg(6200)), -1, true);
-    orb2Y.value = withRepeat(withTiming(-38, cfg(5400)), -1, true);
-    orb2S.value = withRepeat(withTiming(1.14, cfg(6800)), -1, true);
-    orb2O.value = withRepeat(withTiming(0.96, cfg(5000)), -1, true);
+    // Soft Baby-Blue (~5.8s cycle)
+    orb2X.value = withRepeat(withTiming(-95, cfg(5800)), -1, true);
+    orb2Y.value = withRepeat(withTiming(-85, cfg(5000)), -1, true);
+    orb2S.value = withRepeat(withTiming(1.18, cfg(6200)), -1, true);
+    orb2O.value = withRepeat(withTiming(1, cfg(4700)), -1, true);
 
-    // Ice-Cyan Highlight (~4.8s cycle)
-    orb3X.value = withRepeat(withTiming(38, cfg(4800)), -1, true);
-    orb3Y.value = withRepeat(withTiming(-48, cfg(7200)), -1, true);
-    orb3S.value = withRepeat(withTiming(0.88, cfg(5600)), -1, true);
-    orb3O.value = withRepeat(withTiming(0.95, cfg(4500)), -1, true);
+    // Ice-Cyan Highlight (~4.6s cycle)
+    orb3X.value = withRepeat(withTiming(85, cfg(4600)), -1, true);
+    orb3Y.value = withRepeat(withTiming(-95, cfg(6500)), -1, true);
+    orb3S.value = withRepeat(withTiming(0.86, cfg(5200)), -1, true);
+    orb3O.value = withRepeat(withTiming(0.98, cfg(4500)), -1, true);
 
-    // Deep Royal Indigo (~7.2s cycle)
-    orb4X.value = withRepeat(withTiming(-40, cfg(7200)), -1, true);
-    orb4Y.value = withRepeat(withTiming(44, cfg(6000)), -1, true);
-    orb4S.value = withRepeat(withTiming(1.2, cfg(7500)), -1, true);
-    orb4O.value = withRepeat(withTiming(1, cfg(6200)), -1, true);
+    // Deep Royal Indigo (~7.0s cycle)
+    orb4X.value = withRepeat(withTiming(-80, cfg(7000)), -1, true);
+    orb4Y.value = withRepeat(withTiming(90, cfg(5600)), -1, true);
+    orb4S.value = withRepeat(withTiming(1.24, cfg(7200)), -1, true);
+    orb4O.value = withRepeat(withTiming(1, cfg(5800)), -1, true);
 
     return () => {
       cancelAnimation(orb1X);
@@ -96,64 +150,66 @@ export function AnimatedBlueBackground({ children }: Props) {
 
   const style1 = useAnimatedStyle(() => ({
     opacity: orb1O.value,
-    transform: [
-      { translateX: orb1X.value },
-      { translateY: orb1Y.value },
-      { scale: orb1S.value },
-    ],
+    transform: [{ translateX: orb1X.value }, { translateY: orb1Y.value }, { scale: orb1S.value }],
   }));
 
   const style2 = useAnimatedStyle(() => ({
     opacity: orb2O.value,
-    transform: [
-      { translateX: orb2X.value },
-      { translateY: orb2Y.value },
-      { scale: orb2S.value },
-    ],
+    transform: [{ translateX: orb2X.value }, { translateY: orb2Y.value }, { scale: orb2S.value }],
   }));
 
   const style3 = useAnimatedStyle(() => ({
     opacity: orb3O.value,
-    transform: [
-      { translateX: orb3X.value },
-      { translateY: orb3Y.value },
-      { scale: orb3S.value },
-    ],
+    transform: [{ translateX: orb3X.value }, { translateY: orb3Y.value }, { scale: orb3S.value }],
   }));
 
   const style4 = useAnimatedStyle(() => ({
     opacity: orb4O.value,
-    transform: [
-      { translateX: orb4X.value },
-      { translateY: orb4Y.value },
-      { scale: orb4S.value },
-    ],
+    transform: [{ translateX: orb4X.value }, { translateY: orb4Y.value }, { scale: orb4S.value }],
   }));
 
   return (
     <View style={styles.root}>
-      {/* Non-interactive GPU-composited Midnight Sapphire aurora backdrop */}
       <View pointerEvents="none" style={styles.bgLayer}>
-        <View style={styles.deepNavyTint} />
-        <Animated.View style={[styles.orb, styles.orbSapphire, style1]} />
-        <Animated.View style={[styles.orb, styles.orbBabyBlue, style2]} />
-        <Animated.View style={[styles.orb, styles.orbIceCyan, style3]} />
-        <Animated.View style={[styles.orb, styles.orbRoyalIndigo, style4]} />
-        <View style={styles.vignette} />
+        <View style={styles.upperNavy} />
+        <LayeredOrb
+          size={360}
+          outerColor="rgba(37, 99, 235, 0.14)"
+          midColor="rgba(37, 99, 235, 0.28)"
+          coreColor="rgba(59, 130, 246, 0.36)"
+          style={{ top: -80, left: -90 }}
+          animatedStyle={style1}
+        />
+        <LayeredOrb
+          size={330}
+          outerColor="rgba(96, 165, 250, 0.12)"
+          midColor="rgba(96, 165, 250, 0.22)"
+          coreColor="rgba(147, 197, 253, 0.28)"
+          style={{ top: '26%', right: -100 }}
+          animatedStyle={style2}
+        />
+        <LayeredOrb
+          size={280}
+          outerColor="rgba(56, 189, 248, 0.10)"
+          midColor="rgba(147, 197, 253, 0.18)"
+          coreColor="rgba(186, 230, 253, 0.24)"
+          style={{ bottom: '18%', left: -30 }}
+          animatedStyle={style3}
+        />
+        <LayeredOrb
+          size={400}
+          outerColor="rgba(30, 58, 138, 0.16)"
+          midColor="rgba(30, 64, 175, 0.30)"
+          coreColor="rgba(37, 99, 235, 0.34)"
+          style={{ bottom: -120, right: -80 }}
+          animatedStyle={style4}
+        />
       </View>
 
       <View style={styles.content}>{children}</View>
     </View>
   );
 }
-
-const orbBlur =
-  Platform.OS === 'web'
-    ? ({
-        filter: 'blur(72px)',
-        willChange: 'transform, opacity',
-      } as any)
-    : {};
 
 const styles = StyleSheet.create({
   root: {
@@ -165,57 +221,22 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     backgroundColor: '#050914',
   },
-  deepNavyTint: {
+  upperNavy: {
     position: 'absolute',
     top: 0,
     left: 0,
     right: 0,
     height: '62%',
     backgroundColor: '#0A1328',
-    opacity: 0.78,
+    opacity: 0.72,
   },
-  orb: {
+  orbBase: {
     position: 'absolute',
-    borderRadius: 999,
-    ...orbBlur,
-  },
-  // Electric Sapphire
-  orbSapphire: {
-    width: 340,
-    height: 340,
-    top: -60,
-    left: -70,
-    backgroundColor: 'rgba(37, 99, 235, 0.30)',
-  },
-  // Soft Baby-Blue
-  orbBabyBlue: {
-    width: 320,
-    height: 320,
-    top: '28%',
-    right: -90,
-    backgroundColor: 'rgba(96, 165, 250, 0.22)',
-  },
-  // Ice-Cyan Highlight
-  orbIceCyan: {
-    width: 260,
-    height: 260,
-    bottom: '16%',
-    left: '14%',
-    backgroundColor: 'rgba(147, 197, 253, 0.16)',
-  },
-  // Deep Royal Indigo
-  orbRoyalIndigo: {
-    width: 380,
-    height: 380,
-    bottom: -110,
-    right: -60,
-    backgroundColor: 'rgba(30, 58, 138, 0.28)',
-  },
-  vignette: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(5, 9, 20, 0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   content: {
     flex: 1,
+    backgroundColor: 'transparent',
   },
 });

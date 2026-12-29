@@ -31,7 +31,7 @@ export default function TabsLayout() {
           letterSpacing: -0.1,
         },
         sceneStyle: {
-          backgroundColor: theme.bg,
+          backgroundColor: 'transparent',
         },
       }}
     >

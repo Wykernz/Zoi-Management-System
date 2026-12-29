@@ -28,11 +28,14 @@ const pwaHead = `
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <style>
-      html, body, #root {
+      html, body {
         background-color: #050914;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
+      }
+      #root {
+        background-color: transparent;
       }
       input, textarea, button { font-family: inherit; }
       * { -webkit-tap-highlight-color: transparent; }

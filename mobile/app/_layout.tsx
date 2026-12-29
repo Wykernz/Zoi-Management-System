@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { SyncProvider } from '@/sync/SyncContext';
+import { AnimatedBlueBackground } from '@/components/AnimatedBlueBackground';
 import { theme } from '@/theme';
 
 function RootGate() {
@@ -15,8 +16,6 @@ function RootGate() {
   useEffect(() => {
     if (isLoading) return;
     const inLogin = segments[0] === 'login';
-    // True local-first: NEVER force-redirect to /login.
-    // Only navigate away from /login once the user connects their optional cloud account.
     if (token && inLogin) {
       router.replace('/(tabs)');
     }
@@ -25,7 +24,7 @@ function RootGate() {
   if (isLoading) {
     return (
       <View style={styles.loader}>
-        <ActivityIndicator size="large" color={theme.primary} />
+        <ActivityIndicator size="large" color={theme.accent} />
       </View>
     );
   }
@@ -48,7 +47,9 @@ export default function RootLayout() {
       <AuthProvider>
         <SyncProvider>
           <StatusBar style="light" />
-          <RootGate />
+          <AnimatedBlueBackground>
+            <RootGate />
+          </AnimatedBlueBackground>
         </SyncProvider>
       </AuthProvider>
     </SafeAreaProvider>
@@ -60,6 +61,6 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: theme.bg,
+    backgroundColor: 'transparent',
   },
 });
