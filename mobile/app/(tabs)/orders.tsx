@@ -66,7 +66,6 @@ export default function OrdersScreen() {
   const [customerNameInput, setCustomerNameInput] = useState('');
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>('delivery');
   const [requestedDate, setRequestedDate] = useState(todayIsoDate());
-  const [deliveryFee, setDeliveryFee] = useState('150');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [notes, setNotes] = useState('');
   // Selected variant quantities map (supports choosing one OR multiple products in one place!)
@@ -84,7 +83,6 @@ export default function OrdersScreen() {
   const [savingEdit, setSavingEdit] = useState(false);
   const [editType, setEditType] = useState<FulfillmentType>('delivery');
   const [editDate, setEditDate] = useState(todayIsoDate());
-  const [editFee, setEditFee] = useState('0');
   const [editPhone, setEditPhone] = useState('');
   const [editNotes, setEditNotes] = useState('');
 
@@ -146,8 +144,7 @@ export default function OrdersScreen() {
     () => selectedEntries.reduce((sum, e) => sum + e.quantity, 0),
     [selectedEntries],
   );
-  const createTotal =
-    selectedSubtotal + (fulfillmentType === 'delivery' ? Math.max(0, Number(deliveryFee) || 0) : 0);
+  const createTotal = selectedSubtotal;
 
   const pickerProducts = useMemo(() => {
     const q = pickerSearch.trim().toLowerCase();
@@ -190,7 +187,6 @@ export default function OrdersScreen() {
     setRecipientPhone('');
     setNotes('');
     setRequestedDate(todayIsoDate());
-    setDeliveryFee('150');
     setCreateOpen(false);
   };
 
@@ -250,8 +246,7 @@ export default function OrdersScreen() {
       }
 
       const orderId = generateUuid();
-      const fee = fulfillmentType === 'delivery' ? Math.max(0, Number(deliveryFee) || 0) : 0;
-      const total = Math.round((selectedSubtotal + fee) * 100) / 100;
+      const total = Math.round(selectedSubtotal * 100) / 100;
 
       const order: Order = {
         id: orderId,
@@ -264,7 +259,7 @@ export default function OrdersScreen() {
         fulfillment_status: 'pending',
         subtotal_amount: selectedSubtotal,
         discount_amount: 0,
-        delivery_fee: fee,
+        delivery_fee: 0,
         total_amount: total,
         amount_paid: 0,
         recipient_phone: recipientPhone.trim() || null,
@@ -335,7 +330,6 @@ export default function OrdersScreen() {
   const openEditOrder = (order: Order) => {
     setEditType(order.fulfillment_type);
     setEditDate(order.requested_date);
-    setEditFee(String(order.delivery_fee ?? 0));
     setEditPhone(order.recipient_phone ?? '');
     setEditNotes(order.special_instructions ?? '');
     setEditOrderOpen(true);
@@ -346,16 +340,15 @@ export default function OrdersScreen() {
     setSavingEdit(true);
     try {
       const ts = nowIso();
-      const fee = editType === 'delivery' ? Math.max(0, Number(editFee) || 0) : 0;
       const subtotal = Number(selectedOrder.subtotal_amount || 0);
       const discount = Number(selectedOrder.discount_amount || 0);
-      const total = Math.max(0, Math.round((subtotal - discount + fee) * 100) / 100);
+      const total = Math.max(0, Math.round((subtotal - discount) * 100) / 100);
 
       const updated: Order = {
         ...selectedOrder,
         fulfillment_type: editType,
         requested_date: editDate || selectedOrder.requested_date,
-        delivery_fee: fee,
+        delivery_fee: 0,
         total_amount: total,
         recipient_phone: editPhone.trim() || null,
         special_instructions: editNotes.trim() || null,
@@ -749,9 +742,6 @@ export default function OrdersScreen() {
                   ))}
                 </View>
                 <TextInput value={editDate} onChangeText={setEditDate} placeholder="YYYY-MM-DD" placeholderTextColor={theme.muted} style={styles.input} />
-                {editType === 'delivery' ? (
-                  <TextInput value={editFee} onChangeText={setEditFee} placeholder="Delivery Fee (₱)" keyboardType="decimal-pad" placeholderTextColor={theme.muted} style={styles.input} />
-                ) : null}
                 <TextInput value={editPhone} onChangeText={setEditPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
                 <TextInput value={editNotes} onChangeText={setEditNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
                 <View style={styles.modalBtns}>
@@ -856,9 +846,6 @@ export default function OrdersScreen() {
                 ) : null}
 
                 <TextInput value={requestedDate} onChangeText={setRequestedDate} placeholder="YYYY-MM-DD (Asia/Manila)" placeholderTextColor={theme.muted} style={styles.input} />
-                {fulfillmentType === 'delivery' ? (
-                  <TextInput value={deliveryFee} onChangeText={setDeliveryFee} placeholder="Delivery Fee (₱)" keyboardType="decimal-pad" placeholderTextColor={theme.muted} style={styles.input} />
-                ) : null}
                 <TextInput value={recipientPhone} onChangeText={setRecipientPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
                 <TextInput value={notes} onChangeText={setNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
 
