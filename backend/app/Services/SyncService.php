@@ -253,7 +253,11 @@ class SyncService
         }
 
         if ($entity === 'orders' && empty($payload['order_reference'])) {
-            $payload['order_reference'] = 'ZOI-'.now()->format('Ymd').'-'.strtoupper(substr($recordId, 0, 4));
+            $next = Order::withTrashed()->count() + 1;
+            while (Order::withTrashed()->where('order_reference', "Order {$next}")->exists()) {
+                $next++;
+            }
+            $payload['order_reference'] = "Order {$next}";
         }
 
         if ($entity === 'orders' && ! $existing && empty($payload['created_by'])) {

@@ -124,6 +124,26 @@ export default function OrdersScreen() {
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const variantMap = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants]);
 
+  const orderLabelMap = useMemo(() => {
+    const chronological = [...orders].sort((a, b) =>
+      (a.created_at ?? a.updated_at).localeCompare(b.created_at ?? b.updated_at),
+    );
+    const map = new Map<string, string>();
+    chronological.forEach((o, idx) => {
+      if (/^Order\s+\d+$/i.test(o.order_reference)) {
+        map.set(o.id, o.order_reference);
+      } else {
+        map.set(o.id, `Order ${idx + 1}`);
+      }
+    });
+    return map;
+  }, [orders]);
+
+  const getOrderLabel = (order: Order | null | undefined): string => {
+    if (!order) return '';
+    return orderLabelMap.get(order.id) ?? order.order_reference;
+  };
+
   const selectedEntries = useMemo(() => {
     return Object.entries(selectedQtyMap)
       .filter(([, q]) => q > 0)
@@ -247,10 +267,17 @@ export default function OrdersScreen() {
 
       const orderId = generateUuid();
       const total = Math.round(selectedSubtotal * 100) / 100;
+      let maxOrderNum = orders.length;
+      for (const existing of orders) {
+        const match = existing.order_reference.match(/^Order\s+(\d+)$/i);
+        if (match) {
+          maxOrderNum = Math.max(maxOrderNum, Number(match[1]));
+        }
+      }
 
       const order: Order = {
         id: orderId,
-        order_reference: `ZOI-${todayIsoDate().replace(/-/g, '')}-${orderId.slice(0, 4).toUpperCase()}`,
+        order_reference: `Order ${maxOrderNum + 1}`,
         customer_id: resolvedCustomerId,
         fulfillment_type: fulfillmentType,
         requested_date: requestedDate || todayIsoDate(),
@@ -586,7 +613,7 @@ export default function OrdersScreen() {
               <Pressable onPress={() => setSelectedOrder(o)} style={styles.card}>
                 <View style={styles.rowBetween}>
                   <View style={styles.rowGap}>
-                    <Text style={styles.ref}>{o.order_reference}</Text>
+                    <Text style={styles.ref}>{getOrderLabel(o)}</Text>
                     {o._pending ? <Text style={styles.pending}>Pending</Text> : null}
                   </View>
                   <Text style={styles.total}>{formatMoney(o.total_amount)}</Text>
@@ -625,7 +652,7 @@ export default function OrdersScreen() {
               {selectedOrder ? (
                 <View style={styles.modalCard}>
                   <View style={styles.rowBetween}>
-                    <Text style={styles.modalTitle}>{selectedOrder.order_reference}</Text>
+                    <Text style={styles.modalTitle}>{getOrderLabel(selectedOrder)}</Text>
                     <View style={styles.rowGap}>
                       <AppButton
                         icon="create-outline"
@@ -984,7 +1011,7 @@ export default function OrdersScreen() {
         <ConfirmDialog
           visible={Boolean(completeConfirm)}
           title="Mark Order Completed?"
-          message={`Confirm that ${completeConfirm?.order.order_reference ?? ''} is ${completeConfirm?.step.label.toLowerCase() ?? 'complete'}.`}
+          message={`Confirm that ${getOrderLabel(completeConfirm?.order)} is ${completeConfirm?.step.label.toLowerCase() ?? 'complete'}.`}
           confirmLabel="Yes, Complete"
           onConfirm={() => {
             if (completeConfirm) {
@@ -997,7 +1024,7 @@ export default function OrdersScreen() {
         <ConfirmDialog
           visible={Boolean(deleteTarget)}
           title="Delete Order?"
-          message={`Are you sure you want to delete ${deleteTarget?.order_reference ?? ''}?`}
+          message={`Are you sure you want to delete ${getOrderLabel(deleteTarget)}?`}
           confirmLabel="Delete"
           destructive
           onConfirm={confirmDeleteOrder}

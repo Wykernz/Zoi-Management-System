@@ -247,14 +247,19 @@ class OrderController extends Controller
 
     private function generateReference(): string
     {
-        $base = 'ZOI-'.now()->format('Ymd').'-';
-        $latest = Order::withTrashed()
-            ->where('order_reference', 'like', "{$base}%")
-            ->orderByDesc('order_reference')
-            ->value('order_reference');
+        $existing = Order::withTrashed()->pluck('order_reference');
+        $next = $existing->count() + 1;
 
-        $next = $latest ? ((int) substr($latest, strlen($base))) + 1 : 1;
+        foreach ($existing as $ref) {
+            if (preg_match('/^Order\s+(\d+)$/i', (string) $ref, $m)) {
+                $next = max($next, ((int) $m[1]) + 1);
+            }
+        }
 
-        return $base.str_pad((string) $next, 4, '0', STR_PAD_LEFT);
+        while (Order::withTrashed()->where('order_reference', "Order {$next}")->exists()) {
+            $next++;
+        }
+
+        return "Order {$next}";
     }
 }

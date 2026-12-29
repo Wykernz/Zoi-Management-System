@@ -46,6 +46,14 @@ export default function DashboardScreen() {
       stepsByOrder.set(s.order_id, list);
     });
 
+    const chronological = [...orders].sort((a, b) =>
+      (a.created_at ?? a.updated_at).localeCompare(b.created_at ?? b.updated_at),
+    );
+    const labelMap = new Map<string, string>();
+    chronological.forEach((o, idx) => {
+      labelMap.set(o.id, /^Order\s+\d+$/i.test(o.order_reference) ? o.order_reference : `Order ${idx + 1}`);
+    });
+
     const sorted = [...orders]
       .sort((a, b) => (b.created_at ?? b.updated_at).localeCompare(a.created_at ?? a.updated_at))
       .slice(0, 6)
@@ -55,6 +63,7 @@ export default function DashboardScreen() {
         const progress = orderSteps.length > 0 ? Math.round((done / orderSteps.length) * 100) : 0;
         return {
           ...o,
+          order_reference: labelMap.get(o.id) ?? o.order_reference,
           customerName: customerMap.get(o.customer_id) ?? 'Customer',
           progress,
         };
