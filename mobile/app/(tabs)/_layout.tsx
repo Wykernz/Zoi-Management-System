@@ -3,9 +3,11 @@ import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { glassDock, theme } from '@/theme';
+import { MAX_DOCK_WIDTH, useResponsive } from '@/utils/responsive';
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
+  const { isWidePhoneOrTablet } = useResponsive();
   const bottomOffset = Math.max(10, insets.bottom);
 
   return (
@@ -17,8 +19,17 @@ export default function TabsLayout() {
         tabBarStyle: {
           ...glassDock,
           position: 'absolute',
-          left: 12,
-          right: 12,
+          ...(isWidePhoneOrTablet
+            ? {
+                width: MAX_DOCK_WIDTH,
+                alignSelf: 'center',
+                left: '50%' as any,
+                transform: [{ translateX: -MAX_DOCK_WIDTH / 2 }],
+              }
+            : {
+                left: 12,
+                right: 12,
+              }),
           bottom: bottomOffset,
           height: 64,
           paddingBottom: 8,

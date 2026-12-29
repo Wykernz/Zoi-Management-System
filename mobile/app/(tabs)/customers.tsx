@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -20,11 +20,13 @@ import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
+import { useResponsive } from '@/utils/responsive';
 import { glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { Customer } from '@/types/models';
 
 export default function CustomersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
+  const { contentStyle } = useResponsive();
   const [loading, setLoading] = useState(true);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
@@ -117,15 +119,15 @@ export default function CustomersScreen() {
     notifyLocalChange();
   };
 
-  const filtered = useMemo(
-    () =>
-      customers.filter(
-        (c) =>
-          c.name.toLowerCase().includes(search.toLowerCase()) ||
-          (c.phone ?? '').toLowerCase().includes(search.toLowerCase()),
-      ),
-    [customers, search],
-  );
+  const deferredSearch = useDeferredValue(search);
+  const filtered = useMemo(() => {
+    const q = deferredSearch.toLowerCase();
+    return customers.filter(
+      (c) =>
+        c.name.toLowerCase().includes(q) ||
+        (c.phone ?? '').toLowerCase().includes(q),
+    );
+  }, [customers, deferredSearch]);
 
   return (
     <LiquidBackdrop>
@@ -141,7 +143,7 @@ export default function CustomersScreen() {
           }
         />
 
-        <View style={styles.searchWrap}>
+        <View style={[styles.searchWrap, contentStyle]}>
           <TextInput
             value={search}
             onChangeText={setSearch}
@@ -154,7 +156,11 @@ export default function CustomersScreen() {
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.body}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
+          contentContainerStyle={[styles.body, contentStyle]}
           refreshControl={
             <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
           }

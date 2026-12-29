@@ -21,6 +21,7 @@ import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
+import { useResponsive } from '@/utils/responsive';
 import { captureImageFromCamera, pickImageFromGallery } from '@/utils/imageHelper';
 import {
   formatManilaDate,
@@ -41,6 +42,7 @@ const CATEGORIES = ['ingredients', 'packaging', 'utilities', 'delivery', 'other'
 
 export default function ExpensesScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
+  const { contentStyle } = useResponsive();
   const [loading, setLoading] = useState(true);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -180,7 +182,11 @@ export default function ExpensesScreen() {
         <FlatList
           data={expenses}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.body}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
+          contentContainerStyle={[styles.body, contentStyle]}
           refreshControl={
             <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
           }

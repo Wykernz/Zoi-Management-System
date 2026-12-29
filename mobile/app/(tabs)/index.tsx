@@ -16,11 +16,13 @@ import { computeDashboardKpis, localDb } from '@/db';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { formatMoney, glassCard, glassCardDark, theme } from '@/theme';
+import { useResponsive } from '@/utils/responsive';
 import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep } from '@/types/models';
 
 export default function DashboardScreen() {
   const { user, isCloudConnected } = useAuth();
   const { dataVersion, triggerSync, status } = useSync();
+  const { kpiBasis, contentStyle } = useResponsive();
   const router = useRouter();
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
   const [recentOrders, setRecentOrders] = useState<
@@ -99,17 +101,17 @@ export default function DashboardScreen() {
         />
 
       <ScrollView
-        contentContainerStyle={styles.body}
+        contentContainerStyle={[styles.body, contentStyle]}
         refreshControl={
           <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
         }
       >
         {/* KPI Grid */}
         <View style={styles.grid}>
-          <KpiCard label="Sales Today" value={formatMoney(kpis?.sales_today)} sub={`${kpis?.completed_orders ?? 0} completed total`} tone="primary" />
-          <KpiCard label="Sales This Month" value={formatMoney(kpis?.sales_this_month)} sub={`${kpis?.total_orders ?? 0} active orders`} tone="accent" />
-          <KpiCard label="Expenses (Month)" value={formatMoney(kpis?.expenses_this_month)} sub={`Today: ${formatMoney(kpis?.expenses_today)}`} tone="warning" />
-          <KpiCard label="Net Profit (Month)" value={formatMoney(kpis?.net_profit_this_month)} sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`} tone={(kpis?.net_profit_this_month ?? 0) >= 0 ? 'success' : 'danger'} />
+          <KpiCard basis={kpiBasis} label="Sales Today" value={formatMoney(kpis?.sales_today)} sub={`${kpis?.completed_orders ?? 0} completed total`} tone="primary" />
+          <KpiCard basis={kpiBasis} label="Sales This Month" value={formatMoney(kpis?.sales_this_month)} sub={`${kpis?.total_orders ?? 0} active orders`} tone="accent" />
+          <KpiCard basis={kpiBasis} label="Expenses (Month)" value={formatMoney(kpis?.expenses_this_month)} sub={`Today: ${formatMoney(kpis?.expenses_today)}`} tone="warning" />
+          <KpiCard basis={kpiBasis} label="Net Profit (Month)" value={formatMoney(kpis?.net_profit_this_month)} sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`} tone={(kpis?.net_profit_this_month ?? 0) >= 0 ? 'success' : 'danger'} />
         </View>
 
         {/* Quick Status Row */}
@@ -188,16 +190,18 @@ export default function DashboardScreen() {
   );
 }
 
-function KpiCard({
+const KpiCard = React.memo(function KpiCard({
   label,
   value,
   sub,
   tone,
+  basis,
 }: {
   label: string;
   value: string;
   sub: string;
   tone: 'primary' | 'accent' | 'warning' | 'success' | 'danger';
+  basis: '23%' | '47%';
 }) {
   const accentColor =
     tone === 'accent'
@@ -210,13 +214,13 @@ function KpiCard({
             ? theme.danger
             : theme.primary;
   return (
-    <View style={[styles.kpi, { borderTopColor: accentColor }]}>
+    <View style={[styles.kpi, { borderTopColor: accentColor, flexBasis: basis }]}>
       <Text style={styles.kpiLabel}>{label}</Text>
       <Text style={styles.kpiValue}>{value}</Text>
       <Text style={styles.kpiSub}>{sub}</Text>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },

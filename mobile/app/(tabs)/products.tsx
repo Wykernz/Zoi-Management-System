@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -22,6 +22,7 @@ import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
+import { useResponsive } from '@/utils/responsive';
 import { captureImageFromCamera, pickImageFromGallery } from '@/utils/imageHelper';
 import {
   formatManilaDateTime,
@@ -41,6 +42,7 @@ type ProductWithVariants = Product & { variants: ProductVariant[] };
 
 export default function ProductsScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
+  const { contentStyle } = useResponsive();
   const [loading, setLoading] = useState(true);
   const [products, setProducts] = useState<ProductWithVariants[]>([]);
   const [search, setSearch] = useState('');
@@ -94,8 +96,9 @@ export default function ProductsScreen() {
     load();
   }, [load, dataVersion]);
 
+  const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     return products.filter((p) => {
       if (activeCategory !== 'All' && (p.category || 'Other') !== activeCategory) {
         return false;
@@ -108,7 +111,7 @@ export default function ProductsScreen() {
         p.variants.some((v) => v.name.toLowerCase().includes(q))
       );
     });
-  }, [products, search, activeCategory]);
+  }, [products, deferredSearch, activeCategory]);
 
   const resetForm = () => {
     setEditingProduct(null);
@@ -388,7 +391,7 @@ export default function ProductsScreen() {
         />
 
         {/* Search & Category Filter */}
-        <View style={styles.filterWrap}>
+        <View style={[styles.filterWrap, contentStyle]}>
           {lastSavedName ? (
             <View style={styles.successBanner}>
               <View style={{ flex: 1 }}>
@@ -438,7 +441,11 @@ export default function ProductsScreen() {
           data={filtered}
           keyExtractor={(item) => item.id}
           renderItem={renderProductCard}
-          contentContainerStyle={styles.body}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
+          contentContainerStyle={[styles.body, contentStyle]}
           refreshControl={
             <RefreshControl
               refreshing={status === 'syncing'}

@@ -58,6 +58,7 @@ export function AnimatedBlueBackground({ children }: Props) {
           inset: 0,
           overflow: 'hidden',
           pointerEvents: 'none',
+          contain: 'strict',
           zIndex: 0,
           background: 'linear-gradient(180deg, #0A1328 0%, #050914 55%, #060D1E 100%)',
         }}

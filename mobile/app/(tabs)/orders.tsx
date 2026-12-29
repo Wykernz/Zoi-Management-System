@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -22,6 +22,7 @@ import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
+import { useResponsive } from '@/utils/responsive';
 import {
   formatManilaDate,
   formatManilaDateTime,
@@ -50,6 +51,7 @@ import {
 
 export default function OrdersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
+  const { contentStyle } = useResponsive();
   const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<'all' | FulfillmentType>('all');
   const [orders, setOrders] = useState<Order[]>([]);
@@ -124,6 +126,30 @@ export default function OrdersScreen() {
   const customerMap = useMemo(() => new Map(customers.map((c) => [c.id, c.name])), [customers]);
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const variantMap = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants]);
+  const deferredPickerSearch = useDeferredValue(pickerSearch);
+
+  const stepsByOrderMap = useMemo(() => {
+    const map = new Map<string, OrderFulfillmentStep[]>();
+    for (const s of allSteps) {
+      const list = map.get(s.order_id);
+      if (list) list.push(s);
+      else map.set(s.order_id, [s]);
+    }
+    return map;
+  }, [allSteps]);
+
+  const variantsByProductMap = useMemo(() => {
+    const map = new Map<string, ProductVariant[]>();
+    for (const v of variants) {
+      const list = map.get(v.product_id);
+      if (list) list.push(v);
+      else map.set(v.product_id, [v]);
+    }
+    for (const list of map.values()) {
+      list.sort((a, b) => a.sort_order - b.sort_order);
+    }
+    return map;
+  }, [variants]);
 
   const orderLabelMap = useMemo(() => {
     const chronological = [...orders].sort((a, b) =>
@@ -168,26 +194,25 @@ export default function OrdersScreen() {
   const createTotal = selectedSubtotal;
 
   const pickerProducts = useMemo(() => {
-    const q = pickerSearch.trim().toLowerCase();
+    const q = deferredPickerSearch.trim().toLowerCase();
     return products
       .filter((p) => {
         if (pickerCategory !== 'All' && (p.category || 'Other') !== pickerCategory) return false;
+        const pVars = variantsByProductMap.get(p.id) ?? [];
+        if (pVars.length === 0) return false;
         if (!q) return true;
         return (
           p.name.toLowerCase().includes(q) ||
           (p.category ?? '').toLowerCase().includes(q) ||
-          variants.some((v) => v.product_id === p.id && v.name.toLowerCase().includes(q))
+          pVars.some((v) => v.name.toLowerCase().includes(q))
         );
       })
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => ({
         product: p,
-        variants: variants
-          .filter((v) => v.product_id === p.id)
-          .sort((a, b) => a.sort_order - b.sort_order),
-      }))
-      .filter((row) => row.variants.length > 0);
-  }, [products, variants, pickerSearch, pickerCategory]);
+        variants: variantsByProductMap.get(p.id) ?? [],
+      }));
+  }, [products, variantsByProductMap, deferredPickerSearch, pickerCategory]);
 
   const bumpQty = (variantId: string, delta: number) => {
     setSelectedQtyMap((prev) => {
@@ -612,7 +637,7 @@ export default function OrdersScreen() {
           </View>
         ) : null}
 
-        <View style={styles.tabsRow}>
+        <View style={[styles.tabsRow, contentStyle]}>
           {(['all', 'delivery', 'pickup'] as const).map((tab) => (
             <Pressable
               key={tab}
@@ -629,7 +654,11 @@ export default function OrdersScreen() {
         <FlatList
           data={visibleOrders}
           keyExtractor={(item) => item.id}
-          contentContainerStyle={styles.body}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          removeClippedSubviews={Platform.OS !== 'web'}
+          contentContainerStyle={[styles.body, contentStyle]}
           refreshControl={
             <RefreshControl
               refreshing={status === 'syncing'}
@@ -645,7 +674,7 @@ export default function OrdersScreen() {
             )
           }
           renderItem={({ item: o }) => {
-            const steps = allSteps.filter((s) => s.order_id === o.id);
+            const steps = stepsByOrderMap.get(o.id) ?? [];
             const done = steps.filter((s) => s.is_completed).length;
             const pct = steps.length > 0 ? Math.round((done / steps.length) * 100) : 0;
             return (

@@ -1,6 +1,7 @@
 import React from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { SyncStatusBar } from './SyncStatusBar';
+import { useResponsive } from '@/utils/responsive';
 
 interface Props {
   title: string;
@@ -9,12 +10,16 @@ interface Props {
 }
 
 export function ScreenHeader({ title, subtitle, right }: Props) {
+  const { isCompact, contentStyle } = useResponsive();
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, contentStyle, isCompact && styles.containerCompact]}>
       <View style={styles.brandRow}>
-        <Image source={require('../../assets/logo.png')} style={styles.logo} />
+        <Image
+          source={require('../../assets/logo.png')}
+          style={[styles.logo, isCompact && styles.logoCompact]}
+        />
         <View style={styles.textWrap}>
-          <Text style={styles.title}>{title}</Text>
+          <Text style={[styles.title, isCompact && styles.titleCompact]}>{title}</Text>
           {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
         </View>
       </View>
@@ -37,6 +42,19 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 14,
     backgroundColor: 'transparent',
+  },
+  containerCompact: {
+    paddingHorizontal: 12,
+    paddingTop: 12,
+    paddingBottom: 10,
+  },
+  logoCompact: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+  },
+  titleCompact: {
+    fontSize: 19,
   },
   brandRow: {
     flexDirection: 'row',
