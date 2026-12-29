@@ -192,7 +192,7 @@ export default function ExpensesScreen() {
             )
           }
           renderItem={({ item: e }) => {
-            const imgSrc = e.receipt_url || e.local_receipt_uri;
+            const imgSrc = e.local_receipt_uri || e.receipt_url;
             return (
               <View style={styles.card}>
                 {imgSrc ? <Image source={{ uri: imgSrc }} style={styles.thumb} /> : null}

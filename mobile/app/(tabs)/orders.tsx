@@ -916,7 +916,7 @@ export default function OrdersScreen() {
                   <Text style={styles.empty}>No matching products found.</Text>
                 }
                 renderItem={({ item: { product, variants: pVars } }) => {
-                  const img = product.image_url || product.local_image_uri;
+                  const img = product.local_image_uri || product.image_url;
                   return (
                     <View style={styles.pickerItem}>
                       <View style={styles.pickerHeader}>

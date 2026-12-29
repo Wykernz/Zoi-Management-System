@@ -1,0 +1,56 @@
+const fs = require('fs');
+const path = require('path');
+
+const indexPath = path.join(__dirname, '..', 'dist', 'index.html');
+if (!fs.existsSync(indexPath)) {
+  console.error('dist/index.html not found. Run expo export -p web first.');
+  process.exit(1);
+}
+
+let html = fs.readFileSync(indexPath, 'utf8');
+
+// Ensure viewport-fit=cover for iPhone notch / Dynamic Island / Home Indicator
+html = html.replace(
+  /<meta name="viewport"[^>]*>/i,
+  '<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />'
+);
+
+// Update theme-color
+html = html.replace(/<meta name="theme-color"[^>]*>/i, '<meta name="theme-color" content="#181818" />');
+
+const pwaHead = `
+    <!-- iOS Safari Standalone PWA Tags -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Patisserie de Zoi" />
+    <link rel="manifest" href="/manifest.json" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+    <style>
+      html, body, #root {
+        background-color: #F4F5F8;
+        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+      }
+      input, textarea, button { font-family: inherit; }
+      * { -webkit-tap-highlight-color: transparent; }
+    </style>
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+            .then(function (reg) { reg.update().catch(function () {}); })
+            .catch(function () {});
+        });
+      }
+    </script>
+`;
+
+if (!html.includes("serviceWorker.register('/sw.js'")) {
+  html = html.replace('</head>', `${pwaHead}\n</head>`);
+}
+
+fs.writeFileSync(indexPath, html, 'utf8');
+console.log('Injected iOS PWA meta tags, manifest, icons, and SW registration into dist/index.html');

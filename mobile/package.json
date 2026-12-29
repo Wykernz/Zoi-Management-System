@@ -10,7 +10,7 @@
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
     "export:web": "expo export -p web",
-    "build:pwa": "expo export -p web && workbox generateSW workbox-config.js"
+    "build:pwa": "expo export -p web && node scripts/inject-pwa-head.js && workbox generateSW workbox-config.js"
   },
   "dependencies": {
     "@expo/vector-icons": "^14.0.4",

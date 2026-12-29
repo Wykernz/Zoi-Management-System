@@ -306,7 +306,7 @@ export default function ProductsScreen() {
 
   const renderProductCard = useCallback(
     ({ item: p }: { item: ProductWithVariants }) => {
-      const img = p.image_url || p.local_image_uri;
+      const img = p.local_image_uri || p.image_url;
       return (
         <Pressable onPress={() => setDetailProduct(p)} style={styles.card}>
           {img ? (
@@ -452,9 +452,9 @@ export default function ProductsScreen() {
                     />
                   </View>
 
-                  {(detailProduct.image_url || detailProduct.local_image_uri) ? (
+                  {(detailProduct.local_image_uri || detailProduct.image_url) ? (
                     <Image
-                      source={{ uri: (detailProduct.image_url || detailProduct.local_image_uri) as string }}
+                      source={{ uri: (detailProduct.local_image_uri || detailProduct.image_url) as string }}
                       style={styles.detailPhoto}
                     />
                   ) : null}

@@ -27,5 +27,19 @@ module.exports = {
         },
       },
     },
+    {
+      urlPattern: /^https:\/\/.*\.supabase\.co\/storage\/v1\/object\/public\/.*/,
+      handler: 'CacheFirst',
+      options: {
+        cacheName: 'zoi-uploaded-images',
+        cacheableResponse: {
+          statuses: [0, 200],
+        },
+        expiration: {
+          maxEntries: 150,
+          maxAgeSeconds: 60 * 60 * 24 * 60,
+        },
+      },
+    },
   ],
 };
