@@ -92,6 +92,7 @@ export default function OrdersScreen() {
     step: OrderFulfillmentStep;
   } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
+  const [lastCreatedLabel, setLastCreatedLabel] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [o, c, p, v, s, i] = await Promise.all([
@@ -223,7 +224,7 @@ export default function OrdersScreen() {
     return customers.filter((c) => c.name.toLowerCase().includes(q));
   }, [customers, customerNameInput]);
 
-  const createOrder = async () => {
+  const createOrder = async (addAnother = false) => {
     const trimmedName = customerNameInput.trim();
     if (!trimmedName || selectedEntries.length === 0 || creating) return;
 
@@ -347,7 +348,17 @@ export default function OrdersScreen() {
         });
       }
 
-      resetCreate();
+      const createdLabel = order.order_reference;
+      setLastCreatedLabel(createdLabel);
+      setCustomerId('');
+      setCustomerNameInput('');
+      setSelectedQtyMap({});
+      setRecipientPhone('');
+      setNotes('');
+      setRequestedDate(todayIsoDate());
+      if (!addAnother) {
+        setCreateOpen(false);
+      }
       notifyLocalChange();
     } finally {
       setCreating(false);
@@ -573,6 +584,34 @@ export default function OrdersScreen() {
         />
 
         {/* Method Filter Tabs */}
+        {lastCreatedLabel ? (
+          <View style={styles.successWrap}>
+            <View style={styles.successBanner}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.successTitle}>Created {lastCreatedLabel}</Text>
+                <Text style={styles.successSub}>Saved locally and ready for the next order.</Text>
+              </View>
+              <AppButton
+                label="+ Add New"
+                compact
+                onPress={() => {
+                  setLastCreatedLabel(null);
+                  setCustomerId('');
+                  setCustomerNameInput('');
+                  setSelectedQtyMap({});
+                  setCreateOpen(true);
+                }}
+              />
+              <AppButton
+                icon="close"
+                variant="icon"
+                onPress={() => setLastCreatedLabel(null)}
+                accessibilityLabel="Dismiss created banner"
+              />
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.tabsRow}>
           {(['all', 'delivery', 'pickup'] as const).map((tab) => (
             <Pressable
@@ -879,10 +918,17 @@ export default function OrdersScreen() {
                 <View style={styles.modalBtns}>
                   <AppButton label="Cancel" variant="outline" onPress={resetCreate} disabled={creating} />
                   <AppButton
+                    label="Create & Add"
+                    variant="secondary"
+                    loading={creating}
+                    disabled={!customerNameInput.trim() || selectedEntries.length === 0}
+                    onPress={() => createOrder(true)}
+                  />
+                  <AppButton
                     label="Create Order"
                     loading={creating}
                     disabled={!customerNameInput.trim() || selectedEntries.length === 0}
-                    onPress={createOrder}
+                    onPress={() => createOrder(false)}
                   />
                 </View>
               </View>
@@ -1040,6 +1086,18 @@ const styles = StyleSheet.create({
   addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   tabsRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4 },
+  successWrap: { paddingHorizontal: 16, paddingBottom: 4 },
+  successBanner: {
+    ...glassCard,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderColor: 'rgba(22, 163, 74, 0.35)',
+    backgroundColor: 'rgba(240, 253, 244, 0.88)',
+  },
+  successTitle: { fontSize: 13, fontWeight: '700', color: theme.success },
+  successSub: { fontSize: 11, color: theme.muted, marginTop: 1 },
   tabsRowInline: { flexDirection: 'row', gap: 8 },
   tabChip: { ...glassPill, paddingHorizontal: 14, paddingVertical: 7 },
   tabChipActive: { ...glassPillActive },

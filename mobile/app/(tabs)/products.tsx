@@ -67,6 +67,7 @@ export default function ProductsScreen() {
   const [detailProduct, setDetailProduct] = useState<ProductWithVariants | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ProductWithVariants | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [lastSavedName, setLastSavedName] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [prods, vars] = await Promise.all([
@@ -270,7 +271,11 @@ export default function ProductsScreen() {
         }
       }
 
+      const savedTitle = product.name;
       resetForm();
+      if (!isEditing) {
+        setLastSavedName(savedTitle);
+      }
       if (!addAnother || isEditing) {
         setModalOpen(false);
       }
@@ -384,6 +389,29 @@ export default function ProductsScreen() {
 
         {/* Search & Category Filter */}
         <View style={styles.filterWrap}>
+          {lastSavedName ? (
+            <View style={styles.successBanner}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.successTitle}>Saved &ldquo;{lastSavedName}&rdquo;</Text>
+                <Text style={styles.successSub}>Ready to add another menu item.</Text>
+              </View>
+              <AppButton
+                label="+ Add New"
+                compact
+                onPress={() => {
+                  resetForm();
+                  setLastSavedName(null);
+                  setModalOpen(true);
+                }}
+              />
+              <AppButton
+                icon="close"
+                variant="icon"
+                onPress={() => setLastSavedName(null)}
+                accessibilityLabel="Dismiss saved banner"
+              />
+            </View>
+          ) : null}
           <TextInput
             value={search}
             onChangeText={setSearch}
@@ -719,6 +747,17 @@ const styles = StyleSheet.create({
   addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   filterWrap: { paddingHorizontal: 16, gap: 8, paddingBottom: 6 },
+  successBanner: {
+    ...glassCard,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    padding: 12,
+    borderColor: 'rgba(22, 163, 74, 0.35)',
+    backgroundColor: 'rgba(240, 253, 244, 0.88)',
+  },
+  successTitle: { fontSize: 13, fontWeight: '700', color: theme.success },
+  successSub: { fontSize: 11, color: theme.muted, marginTop: 1 },
   searchInput: { ...glassCard, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 11, fontSize: 14, color: theme.ink },
   catScroll: { gap: 6, paddingVertical: 2 },
   filterChip: { ...glassPill, paddingHorizontal: 13, paddingVertical: 7 },
