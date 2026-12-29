@@ -6,6 +6,8 @@ on:
 jobs:
   build-unsigned-ipa:
     runs-on: macos-latest
+    env:
+      EXPO_PUBLIC_API_URL: https://zoi-management-system.wasmer.app
     defaults:
       run:
         working-directory: mobile

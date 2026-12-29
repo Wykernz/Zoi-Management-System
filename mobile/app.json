@@ -5,23 +5,33 @@
     "version": "1.0.0",
     "orientation": "portrait",
     "scheme": "zoi",
-    "userInterfaceStyle": "light",
-    "backgroundColor": "#F6F9FC",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#050914",
     "primaryColor": "#2563EB",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#050914"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.patisseriedezoi.app"
     },
     "android": {
-      "package": "com.patisseriedezoi.app"
+      "package": "com.patisseriedezoi.app",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon.png",
+        "backgroundColor": "#050914"
+      }
     },
     "web": {
       "bundler": "metro",
       "output": "single",
       "name": "Patisserie de Zoi",
       "shortName": "Zoi",
-      "themeColor": "#2563EB",
-      "backgroundColor": "#F6F9FC",
+      "themeColor": "#050914",
+      "backgroundColor": "#050914",
       "lang": "en"
     },
     "plugins": [
@@ -31,7 +41,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Patisserie de Zoi to select product photos and receipts."
+          "photosPermission": "Allow Patisserie de Zoi to select product photos and receipts.",
+          "cameraPermission": "Allow Patisserie de Zoi to take product photos and receipt pictures."
         }
       ]
     ],
