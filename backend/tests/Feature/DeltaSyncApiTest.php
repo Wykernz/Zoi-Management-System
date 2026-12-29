@@ -126,4 +126,44 @@ class DeltaSyncApiTest extends TestCase
         $this->assertNotNull($pulledCustomer);
         $this->assertNotNull($pulledCustomer['deleted_at']);
     }
+
+    public function test_batch_push_of_25_items_is_atomic_and_idempotent(): void
+    {
+        $ts = now()->toIso8601ZuluString();
+        $mutations = [];
+
+        for ($i = 1; $i <= 25; $i++) {
+            $id = (string) Str::uuid();
+            $mutations[] = [
+                'idempotency_key' => "batch-key-{$i}",
+                'entity' => 'customers',
+                'action' => 'create',
+                'id' => $id,
+                'updated_at' => $ts,
+                'data' => [
+                    'name' => "Batch Customer {$i}",
+                ],
+            ];
+        }
+
+        // First push: all 25 accepted
+        $first = $this->postJson('/api/sync/push', ['mutations' => $mutations]);
+        $first->assertOk();
+        $this->assertCount(25, $first->json('results'));
+        $this->assertSame(25, Customer::count());
+
+        foreach ($first->json('results') as $res) {
+            $this->assertSame('accepted', $res['status']);
+        }
+
+        // Replay exact same 25 mutations: all 25 returned as duplicate, zero extra rows
+        $replay = $this->postJson('/api/sync/push', ['mutations' => $mutations]);
+        $replay->assertOk();
+        $this->assertCount(25, $replay->json('results'));
+        $this->assertSame(25, Customer::count());
+
+        foreach ($replay->json('results') as $res) {
+            $this->assertSame('duplicate', $res['status']);
+        }
+    }
 }

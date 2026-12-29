@@ -1,8 +1,9 @@
 import { apiClient } from '@/api/client';
-import { localDb } from '@/db';
-import type { SyncStatus } from '@/types/models';
+import { generateUuid, localDb } from '@/db';
+import type { PendingUpload, SyncStatus } from '@/types/models';
 
 const PUSH_BATCH_SIZE = 50;
+const UPLOAD_CONCURRENCY = 2;
 
 export interface SyncSnapshot {
   status: SyncStatus;
@@ -17,6 +18,8 @@ type Listener = (snapshot: SyncSnapshot) => void;
 
 export class SyncManager {
   private isRunning = false;
+  private isUploadingMedia = false;
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<Listener>();
   private snapshot: SyncSnapshot = {
@@ -46,9 +49,35 @@ export class SyncManager {
     }
   }
 
-  private scheduleRetry(token: string, delayMs = 30_000) {
+  private clearDebounceTimer() {
+    if (this.debounceTimer) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  dispose() {
+    this.clearDebounceTimer();
+    this.clearRetryTimer();
+  }
+
+  /**
+   * Coalesces rapid local edits (e.g., checklist taps, multi-variant saves, or
+   * NetInfo + AppState reconnect bursts) into a single batched network sync.
+   */
+  scheduleSync(token: string | null, delayMs = 1200) {
+    if (!token) return;
+    this.clearDebounceTimer();
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      this.syncNow(token).catch(() => {});
+    }, delayMs);
+  }
+
+  private scheduleRetry(token: string, delayMs = 20_000) {
     this.clearRetryTimer();
     this.retryTimer = setTimeout(() => {
+      this.retryTimer = null;
       this.syncNow(token).catch(() => {});
     }, delayMs);
   }
@@ -81,9 +110,15 @@ export class SyncManager {
     }
   }
 
+  /**
+   * Runs fast JSON data sync FIRST (batched push + incremental delta pull),
+   * then drains queued image uploads asynchronously in the background so heavy
+   * media transfers never block orders, products, or status updates.
+   */
   async syncNow(token: string | null): Promise<void> {
     if (!token || this.isRunning) return;
 
+    this.clearDebounceTimer();
     this.clearRetryTimer();
     this.isRunning = true;
     this.emit({ status: 'syncing', lastError: null });
@@ -95,31 +130,7 @@ export class SyncManager {
     }, 4000);
 
     try {
-      // 1. Upload queued offline images first (never lose local image on failure)
-      const pendingUploads = await localDb.getPendingUploads();
-      for (const upload of pendingUploads) {
-        try {
-          const existing = await localDb.getById<any>(upload.entity, upload.record_id);
-          const alreadyRemote = existing?.[upload.field];
-          if (typeof alreadyRemote === 'string' && /^https?:\/\//.test(alreadyRemote) && upload.attempts === 0) {
-            // Leave existing queued upload only if explicitly new; skip redundant only on retry when already attached
-          }
-
-          const uploaded = await apiClient.uploadFile(token, upload);
-          if (existing) {
-            await localDb.put(upload.entity, {
-              ...existing,
-              [upload.field]: uploaded.url,
-            });
-          }
-          await localDb.patchOutboxRecordField(upload.entity, upload.record_id, upload.field, uploaded.url);
-          await localDb.removeUpload(upload.id);
-        } catch {
-          await localDb.recordUploadFailure(upload.id);
-        }
-      }
-
-      // 2. Push queued outbox mutations in controlled batches (idempotent + LWW)
+      // 1. Push queued JSON outbox mutations in controlled batches (idempotent + LWW)
       const pendingMutations = await localDb.getPendingMutations();
       for (let i = 0; i < pendingMutations.length; i += PUSH_BATCH_SIZE) {
         const batch = pendingMutations.slice(i, i + PUSH_BATCH_SIZE);
@@ -136,9 +147,19 @@ export class SyncManager {
         );
 
         for (const result of pushRes.results) {
-          if (result.status === 'accepted' || result.status === 'duplicate' || result.status === 'conflict_server_wins') {
+          if (
+            result.status === 'accepted' ||
+            result.status === 'duplicate' ||
+            result.status === 'conflict_server_wins'
+          ) {
             if (result.server_record) {
-              await localDb.put(result.entity, { ...result.server_record, _pending: false });
+              const existing = await localDb.getById<any>(result.entity, result.id);
+              await localDb.put(result.entity, {
+                ...result.server_record,
+                ...(existing?.local_image_uri ? { local_image_uri: existing.local_image_uri } : {}),
+                ...(existing?.local_receipt_uri ? { local_receipt_uri: existing.local_receipt_uri } : {}),
+                _pending: false,
+              });
             }
             await localDb.markMutationDone(result.idempotency_key);
           } else {
@@ -150,7 +171,7 @@ export class SyncManager {
         }
       }
 
-      // 3. Pull server delta changes since last cursor
+      // 2. Pull server delta changes since last cursor (1 single Postgres round-trip)
       const lastPulledAt = await localDb.getMeta('last_pulled_at');
       const pullRes = await apiClient.syncPull(token, lastPulledAt);
       await localDb.applyServerChanges(pullRes.changes);
@@ -165,8 +186,8 @@ export class SyncManager {
       const pendingTotal = mutCount + upCount;
       const nextStatus: SyncStatus = failedCount > 0 ? 'failed' : 'idle';
 
-      // Schedule gentle auto-retry for items still in backoff (not yet permanently failed)
-      if (pendingTotal > failedCount) {
+      // Schedule gentle auto-retry only for items still in backoff (never infinite loops)
+      if (mutCount > failedCount) {
         this.scheduleRetry(token, 20_000);
       }
 
@@ -178,6 +199,11 @@ export class SyncManager {
         lastError: failedCount > 0 ? `${failedCount} item(s) failed to sync. Tap status to retry.` : null,
         dataVersion: this.snapshot.dataVersion + 1,
       });
+
+      // 3. Decoupled background media upload queue (runs non-blocking after JSON sync)
+      if (upCount > 0) {
+        this.drainMediaUploads(token).catch(() => {});
+      }
     } catch (err: any) {
       const isNetwork =
         err?.name === 'AbortError' ||
@@ -194,6 +220,69 @@ export class SyncManager {
     } finally {
       clearTimeout(wakingTimer);
       this.isRunning = false;
+    }
+  }
+
+  private async drainMediaUploads(token: string): Promise<void> {
+    if (this.isUploadingMedia) return;
+    this.isUploadingMedia = true;
+
+    try {
+      const pendingUploads = await localDb.getPendingUploads();
+      if (pendingUploads.length === 0) return;
+
+      let uploadedAny = false;
+      let cursor = 0;
+
+      const runWorker = async () => {
+        while (cursor < pendingUploads.length) {
+          const upload: PendingUpload = pendingUploads[cursor++];
+          try {
+            const uploaded = await apiClient.uploadFile(token, upload);
+            const existing = await localDb.getById<any>(upload.entity, upload.record_id);
+            const ts = new Date().toISOString();
+
+            if (existing) {
+              const updatedRecord = {
+                ...existing,
+                [upload.field]: uploaded.url,
+                updated_at: ts,
+                _pending: true,
+              };
+              await localDb.put(upload.entity, updatedRecord);
+              await localDb.enqueueMutation({
+                idempotency_key: generateUuid(),
+                entity: upload.entity,
+                action: 'update',
+                record_id: upload.record_id,
+                updated_at: ts,
+                data: updatedRecord,
+              });
+            }
+
+            await localDb.patchOutboxRecordField(upload.entity, upload.record_id, upload.field, uploaded.url);
+            await localDb.removeUpload(upload.id);
+            uploadedAny = true;
+          } catch {
+            await localDb.recordUploadFailure(upload.id);
+          }
+        }
+      };
+
+      const workers = Array.from(
+        { length: Math.min(UPLOAD_CONCURRENCY, pendingUploads.length) },
+        () => runWorker(),
+      );
+      await Promise.all(workers);
+
+      await this.refreshPendingCount();
+
+      // Push the lightweight image_url updates once media uploads finish
+      if (uploadedAny) {
+        this.scheduleSync(token, 400);
+      }
+    } finally {
+      this.isUploadingMedia = false;
     }
   }
 }

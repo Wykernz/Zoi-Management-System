@@ -6,6 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { SyncProvider } from '@/sync/SyncContext';
 import { AnimatedBlueBackground } from '@/components/AnimatedBlueBackground';
+import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { theme } from '@/theme';
 
 function RootGate() {
@@ -48,7 +49,9 @@ export default function RootLayout() {
         <SyncProvider>
           <StatusBar style="light" />
           <AnimatedBlueBackground>
-            <RootGate />
+            <AppErrorBoundary>
+              <RootGate />
+            </AppErrorBoundary>
           </AnimatedBlueBackground>
         </SyncProvider>
       </AuthProvider>

@@ -87,9 +87,15 @@ export const webDb: LocalDatabase = {
     for (const entity of entities) {
       const records = changes[entity];
       if (!records || records.length === 0) continue;
+
+      // Batch-fetch all existing local rows in ONE IndexedDB read instead of N sequential gets
+      const table = tableFor(db, entity);
+      const existingList = await table.bulkGet(records.map((r) => r.id));
       const merged: BaseRecord[] = [];
-      for (const r of records) {
-        const existing = (await tableFor(db, entity).get(r.id)) as Record<string, any> | undefined;
+
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i];
+        const existing = existingList[i] as Record<string, any> | undefined;
         const incoming = r as Record<string, any>;
 
         // Never overwrite unsynced or newer local edits with stale server data
@@ -114,7 +120,7 @@ export const webDb: LocalDatabase = {
         } as BaseRecord);
       }
       if (merged.length > 0) {
-        await tableFor(db, entity).bulkPut(merged);
+        await table.bulkPut(merged);
       }
     }
   },

@@ -9,68 +9,110 @@ use App\Models\Expense;
 use App\Models\InventoryItem;
 use App\Models\Order;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
     public function __invoke(): JsonResponse
     {
-        $today = now()->toDateString();
-        $monthStart = now()->copy()->startOfMonth();
-        $monthEnd = now()->copy()->endOfMonth();
+        $now = now();
+        $todayStart = $now->copy()->startOfDay()->format('Y-m-d H:i:s');
+        $todayEnd = $now->copy()->endOfDay()->format('Y-m-d H:i:s');
+        $todayDate = $now->toDateString();
+        $monthStart = $now->copy()->startOfMonth()->format('Y-m-d H:i:s');
+        $monthEnd = $now->copy()->endOfMonth()->format('Y-m-d H:i:s');
+        $monthStartDate = $now->copy()->startOfMonth()->toDateString();
+        $monthEndDate = $now->copy()->endOfMonth()->toDateString();
 
-        $activeOrdersQuery = Order::where('status', '!=', OrderStatus::Cancelled->value);
+        // 1. Single aggregate query for all Order KPIs (replaces 8 separate queries & PHP loops)
+        $orderStats = DB::table('orders')
+            ->whereNull('deleted_at')
+            ->selectRaw(
+                "
+                COALESCE(SUM(CASE WHEN status != ? AND created_at BETWEEN ? AND ? THEN total_amount ELSE 0 END), 0) AS sales_today,
+                COALESCE(SUM(CASE WHEN status != ? AND created_at BETWEEN ? AND ? THEN total_amount ELSE 0 END), 0) AS sales_this_month,
+                SUM(CASE WHEN status != ? THEN 1 ELSE 0 END) AS total_orders,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) AS pending_orders,
+                SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) AS in_progress_orders,
+                SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS completed_orders,
+                SUM(CASE WHEN status != ? AND payment_status IN (?, ?) THEN 1 ELSE 0 END) AS unpaid_orders_count,
+                COALESCE(SUM(CASE WHEN status != ? AND payment_status IN (?, ?) AND total_amount > amount_paid THEN (total_amount - amount_paid) ELSE 0 END), 0) AS unpaid_balance_total
+                ",
+                [
+                    OrderStatus::Cancelled->value, $todayStart, $todayEnd,
+                    OrderStatus::Cancelled->value, $monthStart, $monthEnd,
+                    OrderStatus::Cancelled->value,
+                    OrderStatus::Draft->value, OrderStatus::Pending->value,
+                    OrderStatus::Confirmed->value, OrderStatus::InProgress->value,
+                    OrderStatus::Completed->value,
+                    OrderStatus::Cancelled->value, PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value,
+                    OrderStatus::Cancelled->value, PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value,
+                ]
+            )
+            ->first();
 
-        $salesToday = round((float) (clone $activeOrdersQuery)->whereDate('created_at', $today)->sum('total_amount'), 2);
-        $salesMonth = round((float) (clone $activeOrdersQuery)->whereBetween('created_at', [$monthStart, $monthEnd])->sum('total_amount'), 2);
+        // 2. Single aggregate query for Expenses today & this month
+        $expenseStats = DB::table('expenses')
+            ->whereNull('deleted_at')
+            ->selectRaw(
+                '
+                COALESCE(SUM(CASE WHEN expense_date = ? THEN amount ELSE 0 END), 0) AS expenses_today,
+                COALESCE(SUM(CASE WHEN expense_date BETWEEN ? AND ? THEN amount ELSE 0 END), 0) AS expenses_this_month
+                ',
+                [$todayDate, $monthStartDate, $monthEndDate]
+            )
+            ->first();
 
-        $expensesToday = round((float) Expense::whereDate('expense_date', $today)->sum('amount'), 2);
-        $expensesMonth = round((float) Expense::whereBetween('expense_date', [$monthStart->toDateString(), $monthEnd->toDateString()])->sum('amount'), 2);
+        // 3. Low-stock count directly in SQL (zero full-table PHP hydration)
+        $lowStockCount = InventoryItem::whereColumn('current_stock', '<=', 'reorder_level')->count();
 
-        $unpaidOrders = (clone $activeOrdersQuery)
-            ->whereIn('payment_status', [PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value])
-            ->get(['total_amount', 'amount_paid']);
-
-        $unpaidBalance = round((float) $unpaidOrders->sum(fn (Order $o) => $o->remainingBalance()), 2);
-
-        $lowStockCount = InventoryItem::all(['current_stock', 'reorder_level'])
-            ->filter(fn (InventoryItem $i) => $i->isLowStock())
-            ->count();
-
-        // 14-day sales trend
-        $trendOrders = (clone $activeOrdersQuery)
-            ->where('created_at', '>=', now()->copy()->subDays(13)->startOfDay())
-            ->get(['total_amount', 'created_at']);
+        // 4. 14-day sales trend aggregated directly in SQL
+        $trendStart = $now->copy()->subDays(13)->startOfDay()->format('Y-m-d H:i:s');
+        $trendRows = DB::table('orders')
+            ->whereNull('deleted_at')
+            ->where('status', '!=', OrderStatus::Cancelled->value)
+            ->where('created_at', '>=', $trendStart)
+            ->selectRaw('DATE(created_at) AS day_key, COALESCE(SUM(total_amount), 0) AS sales, COUNT(*) AS orders')
+            ->groupByRaw('DATE(created_at)')
+            ->get()
+            ->keyBy('day_key');
 
         $trend = [];
         for ($i = 13; $i >= 0; $i--) {
-            $day = now()->copy()->subDays($i);
+            $day = $now->copy()->subDays($i);
             $key = $day->toDateString();
-            $dayOrders = $trendOrders->filter(fn (Order $o) => $o->created_at->toDateString() === $key);
+            $row = $trendRows->get($key);
             $trend[] = [
                 'date' => $key,
                 'label' => $day->format('M j'),
-                'sales' => round((float) $dayOrders->sum('total_amount'), 2),
-                'orders' => $dayOrders->count(),
+                'sales' => round((float) ($row->sales ?? 0), 2),
+                'orders' => (int) ($row->orders ?? 0),
             ];
         }
 
+        $salesMonth = round((float) ($orderStats->sales_this_month ?? 0), 2);
+        $expensesMonth = round((float) ($expenseStats->expenses_this_month ?? 0), 2);
+
         return response()->json([
             'kpis' => [
-                'sales_today' => $salesToday,
+                'sales_today' => round((float) ($orderStats->sales_today ?? 0), 2),
                 'sales_this_month' => $salesMonth,
-                'expenses_today' => $expensesToday,
+                'expenses_today' => round((float) ($expenseStats->expenses_today ?? 0), 2),
                 'expenses_this_month' => $expensesMonth,
                 'net_profit_this_month' => round($salesMonth - $expensesMonth, 2),
-                'total_orders' => (clone $activeOrdersQuery)->count(),
-                'pending_orders' => Order::whereIn('status', [OrderStatus::Draft->value, OrderStatus::Pending->value])->count(),
-                'in_progress_orders' => Order::whereIn('status', [OrderStatus::Confirmed->value, OrderStatus::InProgress->value])->count(),
-                'completed_orders' => Order::where('status', OrderStatus::Completed->value)->count(),
-                'unpaid_orders_count' => $unpaidOrders->count(),
-                'unpaid_balance_total' => $unpaidBalance,
+                'total_orders' => (int) ($orderStats->total_orders ?? 0),
+                'pending_orders' => (int) ($orderStats->pending_orders ?? 0),
+                'in_progress_orders' => (int) ($orderStats->in_progress_orders ?? 0),
+                'completed_orders' => (int) ($orderStats->completed_orders ?? 0),
+                'unpaid_orders_count' => (int) ($orderStats->unpaid_orders_count ?? 0),
+                'unpaid_balance_total' => round((float) ($orderStats->unpaid_balance_total ?? 0), 2),
                 'low_stock_count' => $lowStockCount,
             ],
             'sales_trend_14d' => $trend,
-            'recent_orders' => Order::with(['customer', 'fulfillmentSteps'])
+            'recent_orders' => Order::with([
+                'customer:id,name,phone',
+                'fulfillmentSteps:id,order_id,step_key,label,sort_order,is_completed,completed_at',
+            ])
                 ->latest()
                 ->limit(6)
                 ->get(),

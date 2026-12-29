@@ -187,16 +187,18 @@ class OrderController extends Controller
             throw ValidationException::withMessages(['status' => 'Only draft or pending orders can be confirmed.']);
         }
 
-        $order->update([
-            'status' => OrderStatus::Confirmed,
-            'confirmed_at' => now(),
-        ]);
+        DB::transaction(function () use ($order, $request) {
+            $order->update([
+                'status' => OrderStatus::Confirmed,
+                'confirmed_at' => now(),
+            ]);
 
-        $this->checklistService->syncStepsForOrder($order, $request->user());
-        $step = $order->fulfillmentSteps()->where('step_key', 'order_verified')->first();
-        if ($step && ! $step->is_completed) {
-            $step->update(['is_completed' => true, 'completed_by' => $request->user()->id, 'completed_at' => now()]);
-        }
+            $this->checklistService->syncStepsForOrder($order, $request->user());
+            $step = $order->fulfillmentSteps()->where('step_key', 'order_verified')->first();
+            if ($step && ! $step->is_completed) {
+                $step->update(['is_completed' => true, 'completed_by' => $request->user()->id, 'completed_at' => now()]);
+            }
+        });
 
         return response()->json($order->fresh(['customer', 'items', 'fulfillmentSteps']));
     }
@@ -211,11 +213,13 @@ class OrderController extends Controller
             throw ValidationException::withMessages(['status' => 'This order can no longer be cancelled.']);
         }
 
-        $order->update([
-            'status' => OrderStatus::Cancelled,
-            'cancelled_at' => now(),
-            'cancellation_reason' => $data['cancellation_reason'],
-        ]);
+        DB::transaction(function () use ($order, $data) {
+            $order->update([
+                'status' => OrderStatus::Cancelled,
+                'cancelled_at' => now(),
+                'cancellation_reason' => $data['cancellation_reason'],
+            ]);
+        });
 
         return response()->json($order->fresh(['customer', 'items', 'fulfillmentSteps']));
     }

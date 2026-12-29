@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { useAuth } from '@/auth/AuthContext';
 import { localDb } from '@/db';
 import { syncManager, type SyncSnapshot } from './SyncManager';
@@ -28,7 +28,13 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     dataVersion: 0,
   });
 
-  useEffect(() => syncManager.subscribe(setSnapshot), []);
+  useEffect(() => {
+    const unsub = syncManager.subscribe(setSnapshot);
+    return () => {
+      unsub();
+      syncManager.dispose();
+    };
+  }, []);
 
   useEffect(() => {
     localDb
@@ -57,40 +63,44 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const notifyLocalChange = useCallback(() => {
+    // Immediate 0ms local UI refresh; debounce background push to coalesce bursts
     syncManager.notifyLocalChange();
     if (token && autoSyncEnabled) {
-      syncManager.syncNow(token).catch(() => {});
+      syncManager.scheduleSync(token, 1200);
     }
   }, [token, autoSyncEnabled]);
 
   useEffect(() => {
     syncManager.refreshPendingCount().catch(() => {});
-    if (token && autoSyncEnabled) {
-      syncManager.syncNow(token).catch(() => {});
+    if (!token) {
+      syncManager.dispose();
+      return;
+    }
+    if (autoSyncEnabled) {
+      syncManager.scheduleSync(token, 300);
     }
   }, [token, autoSyncEnabled]);
 
   useEffect(() => {
     if (!token || !autoSyncEnabled) return;
     return subscribeReconnect(() => {
-      syncManager.syncNow(token);
+      syncManager.scheduleSync(token, 500);
     });
   }, [token, autoSyncEnabled]);
 
-  return (
-    <SyncContext.Provider
-      value={{
-        ...snapshot,
-        autoSyncEnabled,
-        setAutoSyncEnabled,
-        triggerSync,
-        retryFailed,
-        notifyLocalChange,
-      }}
-    >
-      {children}
-    </SyncContext.Provider>
+  const value = useMemo<SyncContextValue>(
+    () => ({
+      ...snapshot,
+      autoSyncEnabled,
+      setAutoSyncEnabled,
+      triggerSync,
+      retryFailed,
+      notifyLocalChange,
+    }),
+    [snapshot, autoSyncEnabled, setAutoSyncEnabled, triggerSync, retryFailed, notifyLocalChange],
   );
+
+  return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;
 }
 
 export function useSync(): SyncContextValue {

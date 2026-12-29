@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\CompressApiResponse;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
@@ -23,6 +24,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->api(append: [
             SecurityHeaders::class,
+            CompressApiResponse::class,
         ]);
 
         $middleware->alias([

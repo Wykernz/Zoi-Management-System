@@ -40,6 +40,66 @@ import { PRODUCT_CATEGORIES, type Product, type ProductVariant } from '@/types/m
 
 type ProductWithVariants = Product & { variants: ProductVariant[] };
 
+const ProductRow = React.memo(function ProductRow({
+  product,
+  onSelect,
+  onEdit,
+  onDelete,
+}: {
+  product: ProductWithVariants;
+  onSelect: (p: ProductWithVariants) => void;
+  onEdit: (p: ProductWithVariants) => void;
+  onDelete: (p: ProductWithVariants) => void;
+}) {
+  const img = product.local_image_uri || product.image_url;
+  return (
+    <Pressable onPress={() => onSelect(product)} style={styles.card}>
+      {img ? (
+        <Image source={{ uri: img }} style={styles.photo} />
+      ) : (
+        <View style={[styles.photo, styles.photoPlaceholder]}>
+          <Ionicons name="cafe-outline" size={24} color={theme.ink} />
+        </View>
+      )}
+      <View style={{ flex: 1 }}>
+        <View style={styles.rowGap}>
+          <Text style={styles.name}>{product.name}</Text>
+          {product.category ? <Text style={styles.catBadge}>{product.category}</Text> : null}
+          {product._pending ? <Text style={styles.pending}>Pending</Text> : null}
+        </View>
+        {product.description ? (
+          <Text style={styles.desc} numberOfLines={2}>
+            {product.description}
+          </Text>
+        ) : null}
+        <View style={styles.varList}>
+          {product.variants.map((v) => (
+            <Text key={v.id} style={styles.varText}>
+              {v.name}: <Text style={styles.varPrice}>{formatMoney(v.price)}</Text>
+            </Text>
+          ))}
+        </View>
+      </View>
+      <View style={styles.actions}>
+        <AppButton
+          icon="create-outline"
+          variant="icon"
+          iconColor={theme.ink}
+          onPress={() => onEdit(product)}
+          accessibilityLabel={`Edit ${product.name}`}
+        />
+        <AppButton
+          icon="trash-outline"
+          variant="icon"
+          iconColor={theme.danger}
+          onPress={() => onDelete(product)}
+          accessibilityLabel={`Delete ${product.name}`}
+        />
+      </View>
+    </Pressable>
+  );
+});
+
 export default function ProductsScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
@@ -127,7 +187,7 @@ export default function ProductsScreen() {
     setVariants([{ name: 'Regular', price: '' }]);
   };
 
-  const openEdit = (p: ProductWithVariants) => {
+  const openEdit = useCallback((p: ProductWithVariants) => {
     setDetailProduct(null);
     setEditingProduct(p);
     setName(p.name);
@@ -143,7 +203,7 @@ export default function ProductsScreen() {
         : [{ name: 'Regular', price: '' }],
     );
     setModalOpen(true);
-  };
+  }, []);
 
   const handleGallery = async () => {
     const res = await pickImageFromGallery('product');
@@ -309,56 +369,15 @@ export default function ProductsScreen() {
   const previewUri = pickedUri || existingLocalUri || existingImageUrl || null;
 
   const renderProductCard = useCallback(
-    ({ item: p }: { item: ProductWithVariants }) => {
-      const img = p.local_image_uri || p.image_url;
-      return (
-        <Pressable onPress={() => setDetailProduct(p)} style={styles.card}>
-          {img ? (
-            <Image source={{ uri: img }} style={styles.photo} />
-          ) : (
-            <View style={[styles.photo, styles.photoPlaceholder]}>
-              <Ionicons name="cafe-outline" size={24} color={theme.ink} />
-            </View>
-          )}
-          <View style={{ flex: 1 }}>
-            <View style={styles.rowGap}>
-              <Text style={styles.name}>{p.name}</Text>
-              {p.category ? <Text style={styles.catBadge}>{p.category}</Text> : null}
-              {p._pending ? <Text style={styles.pending}>Pending</Text> : null}
-            </View>
-            {p.description ? (
-              <Text style={styles.desc} numberOfLines={2}>
-                {p.description}
-              </Text>
-            ) : null}
-            <View style={styles.varList}>
-              {p.variants.map((v) => (
-                <Text key={v.id} style={styles.varText}>
-                  {v.name}: <Text style={styles.varPrice}>{formatMoney(v.price)}</Text>
-                </Text>
-              ))}
-            </View>
-          </View>
-          <View style={styles.actions}>
-            <AppButton
-              icon="create-outline"
-              variant="icon"
-              iconColor={theme.ink}
-              onPress={() => openEdit(p)}
-              accessibilityLabel={`Edit ${p.name}`}
-            />
-            <AppButton
-              icon="trash-outline"
-              variant="icon"
-              iconColor={theme.danger}
-              onPress={() => setDeleteTarget(p)}
-              accessibilityLabel={`Delete ${p.name}`}
-            />
-          </View>
-        </Pressable>
-      );
-    },
-    [],
+    ({ item: p }: { item: ProductWithVariants }) => (
+      <ProductRow
+        product={p}
+        onSelect={setDetailProduct}
+        onEdit={openEdit}
+        onDelete={setDeleteTarget}
+      />
+    ),
+    [openEdit],
   );
 
   return (

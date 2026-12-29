@@ -12,16 +12,18 @@ class InventoryController extends Controller
     public function index(Request $request): JsonResponse
     {
         $search = trim((string) $request->string('search'));
+        $perPage = min(max((int) $request->integer('per_page', 50), 1), 100);
 
-        $items = InventoryItem::query()
+        $paginator = InventoryItem::query()
             ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
             ->orderBy('name')
-            ->get()
-            ->map(fn (InventoryItem $item) => array_merge($item->toArray(), [
-                'is_low_stock' => $item->isLowStock(),
-            ]));
+            ->paginate($perPage);
 
-        return response()->json(['data' => $items]);
+        $paginator->through(fn (InventoryItem $item) => array_merge($item->toArray(), [
+            'is_low_stock' => $item->isLowStock(),
+        ]));
+
+        return response()->json($paginator);
     }
 
     public function store(Request $request): JsonResponse

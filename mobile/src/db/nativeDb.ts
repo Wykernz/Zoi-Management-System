@@ -148,12 +148,23 @@ export const nativeDb: LocalDatabase = {
       for (const entity of DOMAIN_TABLES) {
         const records = changes[entity];
         if (!records || records.length === 0) continue;
-        for (const r of records) {
-          const existingRow = await db.getFirstAsync<{ payload: string }>(
-            'SELECT payload FROM records WHERE entity = ? AND id = ?',
-            [entity, r.id],
+
+        // Batch-preload existing rows for this entity in chunks of 200 (eliminates N+1 SELECTs)
+        const existingMap = new Map<string, Record<string, any>>();
+        for (let i = 0; i < records.length; i += 200) {
+          const chunkIds = records.slice(i, i + 200).map((r) => r.id);
+          const placeholders = chunkIds.map(() => '?').join(',');
+          const rows = await db.getAllAsync<{ id: string; payload: string }>(
+            `SELECT id, payload FROM records WHERE entity = ? AND id IN (${placeholders})`,
+            [entity, ...chunkIds],
           );
-          const existing = existingRow ? (JSON.parse(existingRow.payload) as Record<string, any>) : null;
+          for (const row of rows) {
+            existingMap.set(row.id, JSON.parse(row.payload));
+          }
+        }
+
+        for (const r of records) {
+          const existing = existingMap.get(r.id) ?? null;
           const incoming = r as Record<string, any>;
 
           // Never overwrite unsynced or newer local edits with stale server data
