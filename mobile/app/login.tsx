@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   StyleSheet,
@@ -45,6 +46,7 @@ export default function LoginScreen() {
         style={styles.root}
       >
         <View style={styles.heroHeader}>
+          <Image source={require('../assets/logo.png')} style={styles.heroLogo} />
           <Text style={styles.heroEyebrow}>Patisserie de Zoi</Text>
           <Text style={styles.heroTitle}>Cloud Sync</Text>
           <Text style={styles.heroTag}>Optional Backup &amp; Multi-Device Sync</Text>
@@ -120,6 +122,15 @@ const styles = StyleSheet.create({
   heroHeader: {
     alignItems: 'center',
     marginBottom: 24,
+  },
+  heroLogo: {
+    width: 88,
+    height: 88,
+    borderRadius: 44,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.85)',
+    marginBottom: 12,
   },
   heroEyebrow: {
     fontSize: 22,
