@@ -19,7 +19,7 @@ import { formatMoney, glassCard, glassCardDark, theme } from '@/theme';
 import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep } from '@/types/models';
 
 export default function DashboardScreen() {
-  const { user, logout } = useAuth();
+  const { user, isCloudConnected } = useAuth();
   const { dataVersion, triggerSync, status } = useSync();
   const router = useRouter();
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
@@ -75,8 +75,16 @@ export default function DashboardScreen() {
           title="Dashboard"
           subtitle={`Hi, ${user?.name?.split(' ')[0] ?? 'Owner'}`}
           right={
-            <Pressable onPress={() => logout()} style={styles.logoutBtn} accessibilityLabel="Sign out">
-              <Ionicons name="log-out-outline" size={17} color="#FCA5A5" />
+            <Pressable
+              onPress={() => router.push('/login')}
+              style={styles.logoutBtn}
+              accessibilityLabel={isCloudConnected ? 'Cloud sync settings' : 'Connect cloud sync'}
+            >
+              <Ionicons
+                name={isCloudConnected ? 'cloud-done-outline' : 'cloud-outline'}
+                size={17}
+                color={isCloudConnected ? '#4ADE80' : '#E5E7EB'}
+              />
             </Pressable>
           }
         />

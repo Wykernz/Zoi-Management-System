@@ -63,6 +63,7 @@ export default function OrdersScreen() {
   const [createOpen, setCreateOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [customerId, setCustomerId] = useState('');
+  const [customerNameInput, setCustomerNameInput] = useState('');
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>('delivery');
   const [requestedDate, setRequestedDate] = useState(todayIsoDate());
   const [deliveryFee, setDeliveryFee] = useState('150');
@@ -183,6 +184,8 @@ export default function OrdersScreen() {
   };
 
   const resetCreate = () => {
+    setCustomerId('');
+    setCustomerNameInput('');
     setSelectedQtyMap({});
     setRecipientPhone('');
     setNotes('');
@@ -191,12 +194,61 @@ export default function OrdersScreen() {
     setCreateOpen(false);
   };
 
+  const handleCustomerNameChange = (val: string) => {
+    setCustomerNameInput(val);
+    const trimmed = val.trim().toLowerCase();
+    const match = customers.find((c) => c.name.trim().toLowerCase() === trimmed);
+    setCustomerId(match?.id ?? '');
+  };
+
+  const filteredCustomerChips = useMemo(() => {
+    const q = customerNameInput.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter((c) => c.name.toLowerCase().includes(q));
+  }, [customers, customerNameInput]);
+
   const createOrder = async () => {
-    if (!customerId || selectedEntries.length === 0 || creating) return;
+    const trimmedName = customerNameInput.trim();
+    if (!trimmedName || selectedEntries.length === 0 || creating) return;
 
     setCreating(true);
     try {
       const ts = nowIso();
+
+      // Reuse matching existing customer or create a new local customer automatically
+      let resolvedCustomerId = customerId;
+      if (!resolvedCustomerId) {
+        const existingMatch = customers.find(
+          (c) => c.name.trim().toLowerCase() === trimmedName.toLowerCase(),
+        );
+        if (existingMatch) {
+          resolvedCustomerId = existingMatch.id;
+        } else {
+          const newCustomer: Customer = {
+            id: generateUuid(),
+            name: trimmedName,
+            phone: recipientPhone.trim() || null,
+            email: null,
+            address: null,
+            notes: null,
+            created_at: ts,
+            updated_at: ts,
+            deleted_at: null,
+            _pending: true,
+          };
+          await localDb.put('customers', newCustomer);
+          await localDb.enqueueMutation({
+            idempotency_key: generateUuid(),
+            entity: 'customers',
+            action: 'create',
+            record_id: newCustomer.id,
+            updated_at: ts,
+            data: newCustomer,
+          });
+          resolvedCustomerId = newCustomer.id;
+        }
+      }
+
       const orderId = generateUuid();
       const fee = fulfillmentType === 'delivery' ? Math.max(0, Number(deliveryFee) || 0) : 0;
       const total = Math.round((selectedSubtotal + fee) * 100) / 100;
@@ -204,7 +256,7 @@ export default function OrdersScreen() {
       const order: Order = {
         id: orderId,
         order_reference: `ZOI-${todayIsoDate().replace(/-/g, '')}-${orderId.slice(0, 4).toUpperCase()}`,
-        customer_id: customerId,
+        customer_id: resolvedCustomerId,
         fulfillment_type: fulfillmentType,
         requested_date: requestedDate || todayIsoDate(),
         status: 'pending',
@@ -485,7 +537,8 @@ export default function OrdersScreen() {
           right={
             <Pressable
               onPress={() => {
-                setCustomerId(customers[0]?.id ?? '');
+                setCustomerId('');
+                setCustomerNameInput('');
                 setSelectedQtyMap({});
                 setCreateOpen(true);
               }}
@@ -740,20 +793,35 @@ export default function OrdersScreen() {
                   ))}
                 </View>
 
-                <Text style={styles.sectionLbl}>Customer</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  {customers.map((c) => (
-                    <Pressable
-                      key={c.id}
-                      onPress={() => setCustomerId(c.id)}
-                      style={[styles.selectChip, customerId === c.id && styles.selectChipActive]}
-                    >
-                      <Text style={[styles.selectText, customerId === c.id && styles.selectTextActive]}>
-                        {c.name}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </ScrollView>
+                <Text style={styles.sectionLbl}>Customer Name *</Text>
+                <TextInput
+                  value={customerNameInput}
+                  onChangeText={handleCustomerNameChange}
+                  placeholder="Type customer name (or pick below)"
+                  placeholderTextColor={theme.muted}
+                  style={styles.input}
+                />
+                {filteredCustomerChips.length > 0 ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                    {filteredCustomerChips.map((c) => (
+                      <Pressable
+                        key={c.id}
+                        onPress={() => {
+                          setCustomerId(c.id);
+                          setCustomerNameInput(c.name);
+                          if (!recipientPhone && c.phone) {
+                            setRecipientPhone(c.phone);
+                          }
+                        }}
+                        style={[styles.selectChip, customerId === c.id && styles.selectChipActive]}
+                      >
+                        <Text style={[styles.selectText, customerId === c.id && styles.selectTextActive]}>
+                          {c.name}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : null}
 
                 {/* All-in-One Product Picker Button */}
                 <Text style={styles.sectionLbl}>Products</Text>
@@ -799,7 +867,7 @@ export default function OrdersScreen() {
                   <AppButton
                     label="Create Order"
                     loading={creating}
-                    disabled={!customerId || selectedEntries.length === 0}
+                    disabled={!customerNameInput.trim() || selectedEntries.length === 0}
                     onPress={createOrder}
                   />
                 </View>

@@ -15,9 +15,9 @@ function RootGate() {
   useEffect(() => {
     if (isLoading) return;
     const inLogin = segments[0] === 'login';
-    if (!token && !inLogin) {
-      router.replace('/login');
-    } else if (token && inLogin) {
+    // True local-first: NEVER force-redirect to /login.
+    // Only navigate away from /login once the user connects their optional cloud account.
+    if (token && inLogin) {
       router.replace('/(tabs)');
     }
   }, [token, isLoading, segments, router]);
@@ -38,7 +38,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <AuthProvider>
         <SyncProvider>
-          <StatusBar style="dark" />
+          <StatusBar style="light" />
           <RootGate />
         </SyncProvider>
       </AuthProvider>

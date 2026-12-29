@@ -1,9 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useAuth } from '@/auth/AuthContext';
+import { localDb } from '@/db';
 import { syncManager, type SyncSnapshot } from './SyncManager';
 import { subscribeReconnect } from './reconnect';
 
+const AUTO_SYNC_KEY = 'auto_sync_enabled';
+
 interface SyncContextValue extends SyncSnapshot {
+  autoSyncEnabled: boolean;
+  setAutoSyncEnabled: (enabled: boolean) => Promise<void>;
   triggerSync: () => Promise<void>;
   retryFailed: () => Promise<void>;
   notifyLocalChange: () => void;
@@ -13,6 +18,7 @@ const SyncContext = createContext<SyncContextValue | null>(null);
 
 export function SyncProvider({ children }: { children: React.ReactNode }) {
   const { token } = useAuth();
+  const [autoSyncEnabled, setAutoSyncState] = useState(true);
   const [snapshot, setSnapshot] = useState<SyncSnapshot>({
     status: 'idle',
     pendingCount: 0,
@@ -24,7 +30,25 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => syncManager.subscribe(setSnapshot), []);
 
+  useEffect(() => {
+    localDb
+      .getMeta(AUTO_SYNC_KEY)
+      .then((val) => {
+        if (val === 'false') setAutoSyncState(false);
+      })
+      .catch(() => {});
+  }, []);
+
+  const setAutoSyncEnabled = useCallback(async (enabled: boolean) => {
+    setAutoSyncState(enabled);
+    await localDb.setMeta(AUTO_SYNC_KEY, enabled ? 'true' : 'false');
+    if (enabled && token) {
+      syncManager.syncNow(token).catch(() => {});
+    }
+  }, [token]);
+
   const triggerSync = useCallback(async () => {
+    if (!token) return;
     await syncManager.syncNow(token);
   }, [token]);
 
@@ -34,27 +58,36 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const notifyLocalChange = useCallback(() => {
     syncManager.notifyLocalChange();
-    if (token) {
+    if (token && autoSyncEnabled) {
       syncManager.syncNow(token).catch(() => {});
     }
-  }, [token]);
+  }, [token, autoSyncEnabled]);
 
   useEffect(() => {
     syncManager.refreshPendingCount().catch(() => {});
-    if (token) {
+    if (token && autoSyncEnabled) {
       syncManager.syncNow(token).catch(() => {});
     }
-  }, [token]);
+  }, [token, autoSyncEnabled]);
 
   useEffect(() => {
-    if (!token) return;
+    if (!token || !autoSyncEnabled) return;
     return subscribeReconnect(() => {
       syncManager.syncNow(token);
     });
-  }, [token]);
+  }, [token, autoSyncEnabled]);
 
   return (
-    <SyncContext.Provider value={{ ...snapshot, triggerSync, retryFailed, notifyLocalChange }}>
+    <SyncContext.Provider
+      value={{
+        ...snapshot,
+        autoSyncEnabled,
+        setAutoSyncEnabled,
+        triggerSync,
+        retryFailed,
+        notifyLocalChange,
+      }}
+    >
       {children}
     </SyncContext.Provider>
   );

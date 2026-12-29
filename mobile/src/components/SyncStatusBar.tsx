@@ -5,18 +5,32 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { useRouter } from 'expo-router';
+import { useAuth } from '@/auth/AuthContext';
 import { useSync } from '@/sync/SyncContext';
 import { localDb } from '@/db';
 import { AppButton } from './AppButton';
 import { formatManilaDateTime, glassCardDark, glassModal, theme } from '@/theme';
 
 export function SyncStatusBar() {
-  const { status, pendingCount, failedCount, lastSyncedAt, lastError, triggerSync, retryFailed } =
-    useSync();
+  const router = useRouter();
+  const { isCloudConnected, disconnectCloud } = useAuth();
+  const {
+    status,
+    pendingCount,
+    failedCount,
+    lastSyncedAt,
+    lastError,
+    autoSyncEnabled,
+    setAutoSyncEnabled,
+    triggerSync,
+    retryFailed,
+  } = useSync();
   const [open, setOpen] = useState(false);
   const [failedItems, setFailedItems] = useState<Array<{ id: string; entity: string; error: string }>>([]);
 
@@ -27,6 +41,20 @@ export function SyncStatusBar() {
   }, [open, failedCount, status]);
 
   const config = (() => {
+    if (!isCloudConnected) {
+      return {
+        dot: '#94A3B8',
+        fg: '#FFFFFF',
+        label: pendingCount > 0 ? `Local · ${pendingCount}` : 'Local Only',
+      };
+    }
+    if (!autoSyncEnabled && status !== 'syncing' && status !== 'waking') {
+      return {
+        dot: '#FBBF24',
+        fg: '#FEF3C7',
+        label: pendingCount > 0 ? `Paused (${pendingCount})` : 'Sync Paused',
+      };
+    }
     if (status === 'waking') {
       return { dot: '#FBBF24', fg: '#FEF3C7', label: 'Waking server...' };
     }
@@ -37,7 +65,7 @@ export function SyncStatusBar() {
       return {
         dot: '#FBBF24',
         fg: '#FEF3C7',
-        label: pendingCount > 0 ? `Offline · ${pendingCount}` : 'Offline',
+        label: pendingCount > 0 ? `Offline · ${pendingCount}` : 'Offline · Local',
       };
     }
     if (status === 'failed' || failedCount > 0) {
@@ -51,7 +79,7 @@ export function SyncStatusBar() {
       return {
         dot: '#F87171',
         fg: '#FEE2E2',
-        label: pendingCount > 0 ? `Retry (${pendingCount})` : 'Sync Failed',
+        label: pendingCount > 0 ? `Retry (${pendingCount})` : 'Retry Sync',
       };
     }
     if (pendingCount > 0) {
@@ -81,8 +109,21 @@ export function SyncStatusBar() {
         <View style={styles.backdrop}>
           <View style={styles.modal}>
             <View style={styles.headerRow}>
-              <Text style={styles.title}>Sync Status</Text>
+              <Text style={styles.title}>Local &amp; Cloud Sync</Text>
               <AppButton icon="close" variant="icon" onPress={() => setOpen(false)} accessibilityLabel="Close sync status" />
+            </View>
+
+            <View style={styles.modeBox}>
+              <Ionicons
+                name={isCloudConnected ? 'cloud-done-outline' : 'phone-portrait-outline'}
+                size={18}
+                color={theme.ink}
+              />
+              <Text style={styles.modeText}>
+                {isCloudConnected
+                  ? 'Cloud Sync connected (optional backup enabled)'
+                  : 'Local-Only mode — all data is safely saved on this device.'}
+              </Text>
             </View>
 
             <View style={styles.statGrid}>
@@ -98,11 +139,27 @@ export function SyncStatusBar() {
               </View>
             </View>
 
+            {isCloudConnected ? (
+              <View style={styles.toggleRow}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.toggleTitle}>Automatic Background Sync</Text>
+                  <Text style={styles.toggleSub}>
+                    Pause anytime to work strictly offline and sync manually later.
+                  </Text>
+                </View>
+                <Switch
+                  value={autoSyncEnabled}
+                  onValueChange={(val) => setAutoSyncEnabled(val)}
+                  trackColor={{ false: 'rgba(15,23,42,0.18)', true: theme.success }}
+                />
+              </View>
+            ) : null}
+
             <Text style={styles.meta}>
               Last synced (Asia/Manila): {formatManilaDateTime(lastSyncedAt)}
             </Text>
 
-            {lastError ? (
+            {lastError && isCloudConnected ? (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{lastError}</Text>
               </View>
@@ -120,25 +177,47 @@ export function SyncStatusBar() {
             ) : null}
 
             <View style={styles.actions}>
-              {failedCount > 0 ? (
+              {isCloudConnected ? (
+                <>
+                  <AppButton
+                    label="Disconnect"
+                    variant="outline"
+                    onPress={async () => {
+                      await disconnectCloud();
+                      setOpen(false);
+                    }}
+                  />
+                  {failedCount > 0 ? (
+                    <AppButton
+                      label="Retry Failed"
+                      variant="destructive"
+                      icon="refresh"
+                      onPress={async () => {
+                        await retryFailed();
+                        setOpen(false);
+                      }}
+                    />
+                  ) : null}
+                  <AppButton
+                    label="Sync Now"
+                    icon="cloud-upload-outline"
+                    loading={status === 'syncing' || status === 'waking'}
+                    onPress={async () => {
+                      await triggerSync();
+                    }}
+                  />
+                </>
+              ) : (
                 <AppButton
-                  label="Retry Failed"
-                  variant="destructive"
-                  icon="refresh"
-                  onPress={async () => {
-                    await retryFailed();
+                  label="Connect Cloud Account"
+                  icon="cloud-outline"
+                  fullWidth
+                  onPress={() => {
                     setOpen(false);
+                    router.push('/login');
                   }}
                 />
-              ) : null}
-              <AppButton
-                label="Sync Now"
-                icon="cloud-upload-outline"
-                loading={status === 'syncing' || status === 'waking'}
-                onPress={async () => {
-                  await triggerSync();
-                }}
-              />
+              )}
             </View>
           </View>
         </View>
@@ -169,12 +248,21 @@ const styles = StyleSheet.create({
   modal: {
     ...glassModal,
     width: '100%',
-    maxWidth: 400,
+    maxWidth: 410,
     padding: 22,
     gap: 12,
   },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   title: { fontSize: 19, fontWeight: '700', color: theme.ink },
+  modeBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    backgroundColor: 'rgba(15,23,42,0.05)',
+    padding: 12,
+    borderRadius: 14,
+  },
+  modeText: { flex: 1, fontSize: 12, color: theme.ink, fontWeight: '500' },
   statGrid: { flexDirection: 'row', gap: 10 },
   stat: {
     flex: 1,
@@ -185,6 +273,14 @@ const styles = StyleSheet.create({
   },
   statVal: { fontSize: 22, fontWeight: '700', color: theme.ink },
   statLbl: { fontSize: 11, fontWeight: '600', color: theme.muted, marginTop: 2 },
+  toggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingVertical: 6,
+  },
+  toggleTitle: { fontSize: 13, fontWeight: '700', color: theme.ink },
+  toggleSub: { fontSize: 11, color: theme.muted, marginTop: 2 },
   meta: { fontSize: 12, color: theme.muted },
   errorBox: {
     backgroundColor: theme.dangerSoft,
@@ -194,7 +290,7 @@ const styles = StyleSheet.create({
     borderColor: 'rgba(220,38,38,0.2)',
   },
   errorText: { fontSize: 12, color: theme.danger, fontWeight: '500' },
-  failedList: { maxHeight: 140 },
+  failedList: { maxHeight: 130 },
   failedRow: {
     paddingVertical: 8,
     borderTopWidth: 1,
@@ -202,5 +298,5 @@ const styles = StyleSheet.create({
   },
   failedEntity: { fontSize: 12, fontWeight: '700', color: theme.ink, textTransform: 'capitalize' },
   failedErr: { fontSize: 11, color: theme.muted, marginTop: 2 },
-  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 4 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8, marginTop: 4 },
 });

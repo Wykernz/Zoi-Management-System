@@ -155,6 +155,17 @@ export const nativeDb: LocalDatabase = {
           );
           const existing = existingRow ? (JSON.parse(existingRow.payload) as Record<string, any>) : null;
           const incoming = r as Record<string, any>;
+
+          // Never overwrite unsynced or newer local edits with stale server data
+          if (existing?._pending === true) continue;
+          if (existing?.updated_at && incoming.updated_at) {
+            const localTs = new Date(existing.updated_at).getTime();
+            const serverTs = new Date(incoming.updated_at).getTime();
+            if (Number.isFinite(localTs) && Number.isFinite(serverTs) && localTs > serverTs) {
+              continue;
+            }
+          }
+
           const cleaned = {
             ...r,
             ...(existing?.local_image_uri && !incoming.image_url

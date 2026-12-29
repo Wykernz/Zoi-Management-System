@@ -91,6 +91,17 @@ export const webDb: LocalDatabase = {
       for (const r of records) {
         const existing = (await tableFor(db, entity).get(r.id)) as Record<string, any> | undefined;
         const incoming = r as Record<string, any>;
+
+        // Never overwrite unsynced or newer local edits with stale server data
+        if (existing?._pending === true) continue;
+        if (existing?.updated_at && incoming.updated_at) {
+          const localTs = new Date(existing.updated_at).getTime();
+          const serverTs = new Date(incoming.updated_at).getTime();
+          if (Number.isFinite(localTs) && Number.isFinite(serverTs) && localTs > serverTs) {
+            continue;
+          }
+        }
+
         merged.push({
           ...r,
           ...(existing?.local_image_uri && !incoming.image_url
@@ -102,7 +113,9 @@ export const webDb: LocalDatabase = {
           _pending: false,
         } as BaseRecord);
       }
-      await tableFor(db, entity).bulkPut(merged);
+      if (merged.length > 0) {
+        await tableFor(db, entity).bulkPut(merged);
+      }
     }
   },
 

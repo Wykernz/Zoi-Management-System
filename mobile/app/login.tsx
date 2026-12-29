@@ -1,14 +1,13 @@
 import React, { useState } from 'react';
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { AppButton } from '@/components/AppButton';
@@ -16,6 +15,7 @@ import { glassCardDark, glassInput, glassModal, theme } from '@/theme';
 
 export default function LoginScreen() {
   const { login } = useAuth();
+  const router = useRouter();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -30,8 +30,9 @@ export default function LoginScreen() {
     setError(null);
     try {
       await login(email, password);
+      router.replace('/(tabs)');
     } catch (err: any) {
-      setError(err?.message || 'Unable to sign in. Check your connection and credentials.');
+      setError(err?.message || 'Unable to connect right now. You can continue offline anytime.');
     } finally {
       setBusy(false);
     }
@@ -43,14 +44,12 @@ export default function LoginScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.root}
       >
-        {/* Hero Title on Obsidian Stage */}
         <View style={styles.heroHeader}>
           <Text style={styles.heroEyebrow}>Patisserie de Zoi</Text>
-          <Text style={styles.heroTitle}>Liquid Glass</Text>
-          <Text style={styles.heroTag}>Offline-First Bakery &amp; Order Manager</Text>
+          <Text style={styles.heroTitle}>Cloud Sync</Text>
+          <Text style={styles.heroTag}>Optional Backup &amp; Multi-Device Sync</Text>
         </View>
 
-        {/* Floating Frosted Glass Sign-In Sheet straddling horizon */}
         <View style={styles.card}>
           {error ? (
             <View style={styles.errorBox}>
@@ -80,23 +79,31 @@ export default function LoginScreen() {
             onSubmitEditing={handleLogin}
           />
 
-          <View style={{ marginTop: 20 }}>
+          <View style={{ marginTop: 20, gap: 10 }}>
             <AppButton
-              label="Sign In"
+              label="Connect Cloud Sync"
+              icon="cloud-upload-outline"
               onPress={handleLogin}
               loading={busy}
+              fullWidth
+            />
+            <AppButton
+              label="Continue Offline (Local Only)"
+              variant="outline"
+              onPress={() => router.replace('/(tabs)')}
+              disabled={busy}
               fullWidth
             />
           </View>
 
           <Text style={styles.hint}>
-            Works offline in Airplane Mode once signed in and syncs automatically when back online.
+            Internet is completely optional. All your orders, products, customers, expenses, and photos stay saved locally on this device.
           </Text>
         </View>
 
         <View style={styles.footer}>
           <Text style={styles.footerSub}>Patisserie de Zoi</Text>
-          <Text style={styles.footerBrand}>iOS 26 Edition</Text>
+          <Text style={styles.footerBrand}>Local-First · iOS 26 Edition</Text>
         </View>
       </KeyboardAvoidingView>
     </LiquidBackdrop>
@@ -112,7 +119,7 @@ const styles = StyleSheet.create({
   },
   heroHeader: {
     alignItems: 'center',
-    marginBottom: 26,
+    marginBottom: 24,
   },
   heroEyebrow: {
     fontSize: 22,
@@ -170,26 +177,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: theme.ink,
   },
-  button: {
-    marginTop: 20,
-    backgroundColor: theme.primary,
-    borderRadius: 999,
-    paddingVertical: 14,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.2)',
-    ...(Platform.OS === 'web'
-      ? ({
-          boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 8px 24px rgba(0,0,0,0.2)',
-        } as any)
-      : {}),
-  },
-  buttonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-    letterSpacing: -0.2,
-  },
   hint: {
     marginTop: 14,
     fontSize: 11,
@@ -198,7 +185,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   footer: {
-    marginTop: 28,
+    marginTop: 24,
     alignItems: 'center',
   },
   footerSub: {
