@@ -55,7 +55,6 @@ export default function ProductsScreen() {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<string>('');
   const [description, setDescription] = useState('');
-  const [costPrice, setCostPrice] = useState('');
   const [imageUrlInput, setImageUrlInput] = useState('');
   const [pickedUri, setPickedUri] = useState<string | null>(null);
   const [pickedMime, setPickedMime] = useState('image/jpeg');
@@ -118,7 +117,6 @@ export default function ProductsScreen() {
     setName('');
     setCategory('');
     setDescription('');
-    setCostPrice('');
     setImageUrlInput('');
     setPickedUri(null);
     setPickedBlob(null);
@@ -133,7 +131,6 @@ export default function ProductsScreen() {
     setName(p.name);
     setCategory(p.category ?? '');
     setDescription(p.description ?? '');
-    setCostPrice(p.cost_price !== null && p.cost_price !== undefined ? String(p.cost_price) : '');
     setImageUrlInput(p.image_url ?? '');
     setPickedUri(null);
     setPickedBlob(null);
@@ -174,10 +171,6 @@ export default function ProductsScreen() {
       const ts = nowIso();
       const isEditing = Boolean(editingProduct);
       const productId = editingProduct?.id ?? generateUuid();
-      const parsedCost =
-        costPrice.trim() !== '' && Number.isFinite(Number(costPrice))
-          ? Math.max(0, Math.round(Number(costPrice) * 100) / 100)
-          : null;
 
       const product: Product = {
         id: productId,
@@ -185,7 +178,7 @@ export default function ProductsScreen() {
         name: name.trim(),
         category: category.trim() || null,
         description: description.trim() || null,
-        cost_price: parsedCost,
+        cost_price: null,
         image_url: imageUrlInput.trim() || null,
         local_image_uri: pickedUri ?? editingProduct?.local_image_uri ?? null,
         is_available: editingProduct?.is_available ?? true,
@@ -342,9 +335,6 @@ export default function ProductsScreen() {
                 </Text>
               ))}
             </View>
-            {p.cost_price !== null && p.cost_price !== undefined ? (
-              <Text style={styles.costMeta}>Cost: {formatMoney(p.cost_price)}</Text>
-            ) : null}
           </View>
           <View style={styles.actions}>
             <AppButton
@@ -509,21 +499,11 @@ export default function ProductsScreen() {
 
                   <View style={styles.detailBox}>
                     <Text style={styles.sectionLbl}>Selling Prices (₱)</Text>
-                    {detailProduct.variants.map((v) => {
-                      const cost = Number(detailProduct.cost_price ?? 0);
-                      const margin = cost > 0 ? Number(v.price) - cost : null;
-                      return (
-                        <Text key={v.id} style={styles.detailLine}>
-                          {v.name}: <Text style={{ fontWeight: '700' }}>{formatMoney(v.price)}</Text>
-                          {margin !== null ? `  (margin ${formatMoney(margin)})` : ''}
-                        </Text>
-                      );
-                    })}
-                    {detailProduct.cost_price !== null && detailProduct.cost_price !== undefined ? (
-                      <Text style={styles.detailMeta}>
-                        Cost Price: {formatMoney(detailProduct.cost_price)}
+                    {detailProduct.variants.map((v) => (
+                      <Text key={v.id} style={styles.detailLine}>
+                        {v.name}: <Text style={{ fontWeight: '700' }}>{formatMoney(v.price)}</Text>
                       </Text>
-                    ) : null}
+                    ))}
                   </View>
 
                   <Text style={styles.detailMeta}>
@@ -599,14 +579,6 @@ export default function ProductsScreen() {
                   value={description}
                   onChangeText={setDescription}
                   placeholder="Description (optional)"
-                  placeholderTextColor={theme.muted}
-                  style={styles.input}
-                />
-                <TextInput
-                  value={costPrice}
-                  onChangeText={setCostPrice}
-                  placeholder="Cost Price in ₱ (optional)"
-                  keyboardType="decimal-pad"
                   placeholderTextColor={theme.muted}
                   style={styles.input}
                 />
@@ -785,7 +757,6 @@ const styles = StyleSheet.create({
   varList: { marginTop: 6, gap: 2 },
   varText: { fontSize: 12, color: theme.muted },
   varPrice: { fontWeight: '700', color: theme.ink },
-  costMeta: { fontSize: 11, color: theme.muted, marginTop: 4 },
   actions: { flexDirection: 'column', gap: 6 },
   modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.45)', justifyContent: 'center' },
   modalScroll: { padding: 18, justifyContent: 'center', flexGrow: 1 },
