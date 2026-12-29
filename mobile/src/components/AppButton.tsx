@@ -171,27 +171,27 @@ const styles = StyleSheet.create({
       : {}),
   },
   secondary: {
-    backgroundColor: 'rgba(10, 10, 12, 0.08)',
+    backgroundColor: 'rgba(30, 41, 59, 0.68)',
     borderWidth: 1,
-    borderColor: 'rgba(10, 10, 12, 0.12)',
+    borderColor: 'rgba(191, 219, 254, 0.22)',
   },
   outline: {
-    backgroundColor: 'rgba(255, 255, 255, 0.68)',
+    backgroundColor: 'rgba(16, 24, 42, 0.52)',
     borderWidth: 1,
-    borderColor: 'rgba(15, 23, 42, 0.14)',
+    borderColor: 'rgba(191, 219, 254, 0.24)',
   },
   ghost: {
     backgroundColor: 'transparent',
   },
   destructive: {
-    backgroundColor: theme.danger,
+    backgroundColor: '#DC2626',
     borderWidth: 1,
     borderColor: 'rgba(255, 255, 255, 0.22)',
   },
   iconBg: {
-    backgroundColor: 'rgba(15, 23, 42, 0.06)',
+    backgroundColor: 'rgba(30, 41, 59, 0.64)',
     borderWidth: 1,
-    borderColor: 'rgba(255, 255, 255, 0.65)',
+    borderColor: 'rgba(191, 219, 254, 0.20)',
   },
   label: {
     fontSize: 14,

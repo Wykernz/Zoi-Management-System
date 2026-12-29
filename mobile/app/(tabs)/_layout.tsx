@@ -12,8 +12,8 @@ export default function TabsLayout() {
     <Tabs
       screenOptions={{
         headerShown: false,
-        tabBarActiveTintColor: theme.ink,
-        tabBarInactiveTintColor: 'rgba(10, 10, 12, 0.48)',
+        tabBarActiveTintColor: '#FFFFFF',
+        tabBarInactiveTintColor: 'rgba(191, 219, 254, 0.55)',
         tabBarStyle: {
           ...glassDock,
           position: 'absolute',

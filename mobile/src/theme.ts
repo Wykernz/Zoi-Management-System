@@ -26,43 +26,43 @@ export const motion = {
 } as const;
 
 export const theme = {
-  // iOS 26 Liquid Glass monochrome + system blue accents
-  primary: '#0A0A0C',
-  primaryHover: '#27272A',
-  primarySoft: 'rgba(10, 10, 12, 0.08)',
-  primaryBorder: 'rgba(255, 255, 255, 0.85)',
-  accent: '#007AFF',
-  accentSoft: 'rgba(0, 122, 255, 0.12)',
-  stageDark: '#161618',
-  bg: '#F4F5F8',
-  surface: 'rgba(255, 255, 255, 0.72)',
-  surfaceAlt: 'rgba(15, 23, 42, 0.06)',
-  border: 'rgba(255, 255, 255, 0.88)',
-  borderSubtle: 'rgba(15, 23, 42, 0.08)',
-  ink: '#0A0A0C',
-  muted: '#52525B',
-  success: '#16A34A',
-  successSoft: 'rgba(22, 163, 74, 0.14)',
-  warning: '#D97706',
-  warningSoft: 'rgba(217, 119, 6, 0.14)',
-  danger: '#DC2626',
-  dangerSoft: 'rgba(220, 38, 38, 0.12)',
+  // Dark Luxury Blue ("Midnight Sapphire") + Electric Sapphire accents
+  primary: '#2563EB',
+  primaryHover: '#1D4ED8',
+  primarySoft: 'rgba(37, 99, 235, 0.18)',
+  primaryBorder: 'rgba(191, 219, 254, 0.24)',
+  accent: '#60A5FA',
+  accentSoft: 'rgba(96, 165, 250, 0.16)',
+  stageDark: '#050914',
+  bg: '#050914',
+  surface: 'rgba(16, 24, 42, 0.48)',
+  surfaceAlt: 'rgba(147, 197, 253, 0.10)',
+  border: 'rgba(191, 219, 254, 0.18)',
+  borderSubtle: 'rgba(191, 219, 254, 0.12)',
+  ink: '#F8FAFC',
+  muted: '#94A3B8',
+  success: '#4ADE80',
+  successSoft: 'rgba(22, 163, 74, 0.18)',
+  warning: '#FBBF24',
+  warningSoft: 'rgba(217, 119, 6, 0.18)',
+  danger: '#F87171',
+  dangerSoft: 'rgba(220, 38, 38, 0.18)',
 };
 
 const webGlassCard =
   Platform.OS === 'web'
     ? ({
-        backdropFilter: 'blur(28px) saturate(185%)',
-        WebkitBackdropFilter: 'blur(28px) saturate(185%)',
+        backdropFilter: 'blur(26px) saturate(170%)',
+        WebkitBackdropFilter: 'blur(26px) saturate(170%)',
         boxShadow:
-          'inset 0 1px 1px rgba(255, 255, 255, 0.92), inset 0 0 28px rgba(255, 255, 255, 0.36), 0 12px 32px rgba(15, 23, 42, 0.08)',
+          'inset 0 1px 0 rgba(191, 219, 254, 0.22), 0 12px 32px rgba(0, 0, 0, 0.34)',
       } as unknown as ViewStyle)
     : ({
-        shadowColor: '#0F172A',
-        shadowOpacity: 0.08,
+        shadowColor: '#000000',
+        shadowOpacity: 0.3,
         shadowRadius: 16,
         shadowOffset: { width: 0, height: 8 },
-        elevation: 4,
+        elevation: 5,
       } as ViewStyle);
 
 const webGlassDark =
@@ -71,98 +71,98 @@ const webGlassDark =
         backdropFilter: 'blur(20px) saturate(160%)',
         WebkitBackdropFilter: 'blur(20px) saturate(160%)',
         boxShadow:
-          'inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 6px 20px rgba(0, 0, 0, 0.25)',
+          'inset 0 1px 0 rgba(191, 219, 254, 0.28), 0 6px 20px rgba(0, 0, 0, 0.3)',
       } as unknown as ViewStyle)
     : ({} as ViewStyle);
 
 const webGlassModal =
   Platform.OS === 'web'
     ? ({
-        backdropFilter: 'blur(38px) saturate(190%)',
-        WebkitBackdropFilter: 'blur(38px) saturate(190%)',
+        backdropFilter: 'blur(36px) saturate(180%)',
+        WebkitBackdropFilter: 'blur(36px) saturate(180%)',
         boxShadow:
-          'inset 0 1.5px 1px rgba(255, 255, 255, 0.95), inset 0 0 42px rgba(255, 255, 255, 0.48), 0 24px 64px rgba(0, 0, 0, 0.22)',
+          'inset 0 1px 0 rgba(191, 219, 254, 0.28), 0 24px 64px rgba(0, 0, 0, 0.55)',
       } as unknown as ViewStyle)
     : ({
         shadowColor: '#000000',
-        shadowOpacity: 0.2,
+        shadowOpacity: 0.45,
         shadowRadius: 24,
         shadowOffset: { width: 0, height: 12 },
-        elevation: 10,
+        elevation: 12,
       } as ViewStyle);
 
 const webGlassDock =
   Platform.OS === 'web'
     ? ({
-        backdropFilter: 'blur(32px) saturate(195%)',
-        WebkitBackdropFilter: 'blur(32px) saturate(195%)',
+        backdropFilter: 'blur(32px) saturate(185%)',
+        WebkitBackdropFilter: 'blur(32px) saturate(185%)',
         boxShadow:
-          'inset 0 1px 1px rgba(255, 255, 255, 0.96), inset 0 0 24px rgba(255, 255, 255, 0.42), 0 16px 40px rgba(15, 23, 42, 0.14)',
+          'inset 0 1px 0 rgba(191, 219, 254, 0.26), 0 16px 40px rgba(0, 0, 0, 0.5)',
       } as unknown as ViewStyle)
     : ({
-        shadowColor: '#0F172A',
-        shadowOpacity: 0.14,
+        shadowColor: '#000000',
+        shadowOpacity: 0.4,
         shadowRadius: 20,
         shadowOffset: { width: 0, height: 10 },
-        elevation: 8,
+        elevation: 10,
       } as ViewStyle);
 
 export const glassCard: ViewStyle = {
-  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  backgroundColor: 'rgba(16, 24, 42, 0.48)',
   borderRadius: 24,
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.9)',
+  borderColor: 'rgba(191, 219, 254, 0.18)',
   ...webGlassCard,
 };
 
 export const glassCardDark: ViewStyle = {
-  backgroundColor: 'rgba(255, 255, 255, 0.14)',
+  backgroundColor: 'rgba(30, 58, 138, 0.32)',
   borderRadius: 999,
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.28)',
+  borderColor: 'rgba(191, 219, 254, 0.24)',
   ...webGlassDark,
 };
 
 export const glassPill: ViewStyle = {
-  backgroundColor: 'rgba(255, 255, 255, 0.68)',
+  backgroundColor: 'rgba(16, 24, 42, 0.56)',
   borderRadius: 999,
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.86)',
+  borderColor: 'rgba(191, 219, 254, 0.20)',
   ...webGlassCard,
 };
 
 export const glassPillActive: ViewStyle = {
-  backgroundColor: '#0A0A0C',
+  backgroundColor: '#2563EB',
   borderRadius: 999,
   borderWidth: 1,
-  borderColor: 'rgba(255, 255, 255, 0.25)',
+  borderColor: 'rgba(191, 219, 254, 0.45)',
   ...(Platform.OS === 'web'
     ? ({
-        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.28), 0 6px 18px rgba(0,0,0,0.2)',
+        boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.35), 0 6px 20px rgba(37,99,235,0.45)',
       } as unknown as ViewStyle)
     : {}),
 };
 
 export const glassModal: ViewStyle = {
-  backgroundColor: 'rgba(255, 255, 255, 0.82)',
+  backgroundColor: 'rgba(10, 18, 36, 0.88)',
   borderRadius: 30,
   borderWidth: 1.2,
-  borderColor: 'rgba(255, 255, 255, 0.95)',
+  borderColor: 'rgba(191, 219, 254, 0.24)',
   ...webGlassModal,
 };
 
 export const glassInput: ViewStyle = {
-  backgroundColor: 'rgba(255, 255, 255, 0.72)',
+  backgroundColor: 'rgba(15, 23, 42, 0.68)',
   borderRadius: 16,
   borderWidth: 1,
-  borderColor: 'rgba(15, 23, 42, 0.1)',
+  borderColor: 'rgba(147, 197, 253, 0.22)',
 };
 
 export const glassDock: ViewStyle = {
-  backgroundColor: 'rgba(255, 255, 255, 0.76)',
+  backgroundColor: 'rgba(10, 18, 36, 0.78)',
   borderRadius: 32,
   borderWidth: 1.2,
-  borderColor: 'rgba(255, 255, 255, 0.94)',
+  borderColor: 'rgba(191, 219, 254, 0.20)',
   ...webGlassDock,
 };
 

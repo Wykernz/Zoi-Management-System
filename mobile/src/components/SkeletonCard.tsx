@@ -46,7 +46,7 @@ const styles = StyleSheet.create({
   stack: { gap: 12 },
   card: { ...glassCard, padding: 16 },
   row: { flexDirection: 'row', gap: 12, alignItems: 'center' },
-  thumb: { width: 52, height: 52, borderRadius: 14, backgroundColor: 'rgba(15, 23, 42, 0.08)' },
+  thumb: { width: 52, height: 52, borderRadius: 14, backgroundColor: 'rgba(147, 197, 253, 0.14)' },
   lines: { flex: 1, gap: 8 },
-  bar: { height: 13, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.08)' },
+  bar: { height: 13, borderRadius: 999, backgroundColor: 'rgba(147, 197, 253, 0.14)' },
 });

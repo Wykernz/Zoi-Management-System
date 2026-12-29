@@ -201,7 +201,7 @@ const styles = StyleSheet.create({
   },
   footerSub: {
     fontSize: 11,
-    color: 'rgba(10, 10, 12, 0.5)',
+    color: 'rgba(191, 219, 254, 0.62)',
     fontWeight: '500',
   },
   footerBrand: {
