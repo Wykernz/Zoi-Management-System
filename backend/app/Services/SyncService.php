@@ -155,14 +155,36 @@ class SyncService
         $sinceCarbon = $since ? Carbon::parse($since)->setTimezone((string) config('app.timezone', 'UTC')) : null;
         $changes = [];
 
-        foreach (self::ENTITIES as $entity => $modelClass) {
-            $query = $modelClass::withTrashed()->orderBy('updated_at');
+        if (DB::connection()->getDriverName() === 'pgsql') {
+            $selects = [];
+            $bindings = [];
+            $sinceStr = $sinceCarbon?->format('Y-m-d H:i:s');
 
-            if ($sinceCarbon) {
-                $query->where('updated_at', '>', $sinceCarbon);
+            foreach (array_keys(self::ENTITIES) as $entity) {
+                if ($sinceStr !== null) {
+                    $selects[] = "COALESCE((SELECT json_agg(row_to_json(t)) FROM (SELECT * FROM \"{$entity}\" WHERE \"updated_at\" > ? ORDER BY \"updated_at\") t), '[]'::json) AS \"{$entity}\"";
+                    $bindings[] = $sinceStr;
+                } else {
+                    $selects[] = "COALESCE((SELECT json_agg(row_to_json(t)) FROM (SELECT * FROM \"{$entity}\" ORDER BY \"updated_at\") t), '[]'::json) AS \"{$entity}\"";
+                }
             }
 
-            $changes[$entity] = $query->get()->map(fn (Model $m) => $m->toArray())->values()->all();
+            $row = (array) DB::selectOne('SELECT '.implode(', ', $selects), $bindings);
+
+            foreach (array_keys(self::ENTITIES) as $entity) {
+                $raw = $row[$entity] ?? '[]';
+                $changes[$entity] = is_string($raw) ? (json_decode($raw, true) ?: []) : (array) $raw;
+            }
+        } else {
+            foreach (self::ENTITIES as $entity => $modelClass) {
+                $query = $modelClass::withTrashed()->orderBy('updated_at');
+
+                if ($sinceCarbon) {
+                    $query->where('updated_at', '>', $sinceCarbon);
+                }
+
+                $changes[$entity] = $query->get()->map(fn (Model $m) => $m->toArray())->values()->all();
+            }
         }
 
         return [
