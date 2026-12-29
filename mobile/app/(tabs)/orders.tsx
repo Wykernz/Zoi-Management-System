@@ -1,6 +1,8 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  Alert,
+  FlatList,
+  Image,
+  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -17,20 +19,38 @@ import { buildChecklistSteps, generateUuid, localDb } from '@/db';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
-import { formatMoney, glassCard, glassCardDark, glassInput, glassModal, glassPill, glassPillActive, nowIso, theme, todayIsoDate } from '@/theme';
-import type {
-  Customer,
-  FulfillmentType,
-  Order,
-  OrderFulfillmentStep,
-  OrderItem,
-  Payment,
-  Product,
-  ProductVariant,
+import { AppButton } from '@/components/AppButton';
+import { ConfirmDialog } from '@/components/ConfirmDialog';
+import { SkeletonCard } from '@/components/SkeletonCard';
+import {
+  formatManilaDate,
+  formatManilaDateTime,
+  formatMoney,
+  glassCard,
+  glassCardDark,
+  glassInput,
+  glassModal,
+  glassPill,
+  glassPillActive,
+  nowIso,
+  theme,
+  todayIsoDate,
+} from '@/theme';
+import {
+  PRODUCT_CATEGORIES,
+  type Customer,
+  type FulfillmentType,
+  type Order,
+  type OrderFulfillmentStep,
+  type OrderItem,
+  type Payment,
+  type Product,
+  type ProductVariant,
 } from '@/types/models';
 
 export default function OrdersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
+  const [loading, setLoading] = useState(true);
   const [filterType, setFilterType] = useState<'all' | FulfillmentType>('all');
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -39,20 +59,40 @@ export default function OrdersScreen() {
   const [allSteps, setAllSteps] = useState<OrderFulfillmentStep[]>([]);
   const [allItems, setAllItems] = useState<OrderItem[]>([]);
 
-  // Create modal
+  // Create order modal
   const [createOpen, setCreateOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [customerId, setCustomerId] = useState('');
   const [fulfillmentType, setFulfillmentType] = useState<FulfillmentType>('delivery');
   const [requestedDate, setRequestedDate] = useState(todayIsoDate());
   const [deliveryFee, setDeliveryFee] = useState('150');
-  const [selectedVariantId, setSelectedVariantId] = useState('');
-  const [qty, setQty] = useState('1');
   const [recipientPhone, setRecipientPhone] = useState('');
   const [notes, setNotes] = useState('');
+  // Selected variant quantities map (supports choosing one OR multiple products in one place!)
+  const [selectedQtyMap, setSelectedQtyMap] = useState<Record<string, number>>({});
 
-  // Detail modal
+  // All-in-One Product Picker modal
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerSearch, setPickerSearch] = useState('');
+  const [pickerCategory, setPickerCategory] = useState<string>('All');
+
+  // Detail & Edit modals
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [payAmount, setPayAmount] = useState('');
+  const [editOrderOpen, setEditOrderOpen] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editType, setEditType] = useState<FulfillmentType>('delivery');
+  const [editDate, setEditDate] = useState(todayIsoDate());
+  const [editFee, setEditFee] = useState('0');
+  const [editPhone, setEditPhone] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+
+  // Confirmation dialogs
+  const [completeConfirm, setCompleteConfirm] = useState<{
+    order: Order;
+    step: OrderFulfillmentStep;
+  } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
 
   const load = useCallback(async () => {
     const [o, c, p, v, s, i] = await Promise.all([
@@ -69,6 +109,7 @@ export default function OrdersScreen() {
     setVariants(v);
     setAllSteps(s);
     setAllItems(i);
+    setLoading(false);
 
     if (selectedOrder) {
       const fresh = o.find((x) => x.id === selectedOrder.id) ?? null;
@@ -80,172 +121,273 @@ export default function OrdersScreen() {
     load();
   }, [load, dataVersion]);
 
-  const customerMap = new Map(customers.map((c) => [c.id, c.name]));
-  const productMap = new Map(products.map((p) => [p.id, p.name]));
+  const customerMap = useMemo(() => new Map(customers.map((c) => [c.id, c.name])), [customers]);
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+  const variantMap = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants]);
+
+  const selectedEntries = useMemo(() => {
+    return Object.entries(selectedQtyMap)
+      .filter(([, q]) => q > 0)
+      .map(([variantId, q]) => {
+        const variant = variantMap.get(variantId);
+        if (!variant) return null;
+        const product = productMap.get(variant.product_id);
+        return { variant, product, quantity: q, lineTotal: Math.round(Number(variant.price) * q * 100) / 100 };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+  }, [selectedQtyMap, variantMap, productMap]);
+
+  const selectedSubtotal = useMemo(
+    () => selectedEntries.reduce((sum, e) => sum + e.lineTotal, 0),
+    [selectedEntries],
+  );
+  const selectedItemCount = useMemo(
+    () => selectedEntries.reduce((sum, e) => sum + e.quantity, 0),
+    [selectedEntries],
+  );
+  const createTotal =
+    selectedSubtotal + (fulfillmentType === 'delivery' ? Math.max(0, Number(deliveryFee) || 0) : 0);
+
+  const pickerProducts = useMemo(() => {
+    const q = pickerSearch.trim().toLowerCase();
+    return products
+      .filter((p) => {
+        if (pickerCategory !== 'All' && (p.category || 'Other') !== pickerCategory) return false;
+        if (!q) return true;
+        return (
+          p.name.toLowerCase().includes(q) ||
+          (p.category ?? '').toLowerCase().includes(q) ||
+          variants.some((v) => v.product_id === p.id && v.name.toLowerCase().includes(q))
+        );
+      })
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((p) => ({
+        product: p,
+        variants: variants
+          .filter((v) => v.product_id === p.id)
+          .sort((a, b) => a.sort_order - b.sort_order),
+      }))
+      .filter((row) => row.variants.length > 0);
+  }, [products, variants, pickerSearch, pickerCategory]);
+
+  const bumpQty = (variantId: string, delta: number) => {
+    setSelectedQtyMap((prev) => {
+      const next = Math.max(0, (prev[variantId] ?? 0) + delta);
+      if (next === 0) {
+        const copy = { ...prev };
+        delete copy[variantId];
+        return copy;
+      }
+      return { ...prev, [variantId]: next };
+    });
+  };
+
+  const resetCreate = () => {
+    setSelectedQtyMap({});
+    setRecipientPhone('');
+    setNotes('');
+    setRequestedDate(todayIsoDate());
+    setDeliveryFee('150');
+    setCreateOpen(false);
+  };
 
   const createOrder = async () => {
-    const variant = variants.find((v) => v.id === selectedVariantId);
-    if (!customerId || !variant) return;
+    if (!customerId || selectedEntries.length === 0 || creating) return;
 
+    setCreating(true);
+    try {
+      const ts = nowIso();
+      const orderId = generateUuid();
+      const fee = fulfillmentType === 'delivery' ? Math.max(0, Number(deliveryFee) || 0) : 0;
+      const total = Math.round((selectedSubtotal + fee) * 100) / 100;
+
+      const order: Order = {
+        id: orderId,
+        order_reference: `ZOI-${todayIsoDate().replace(/-/g, '')}-${orderId.slice(0, 4).toUpperCase()}`,
+        customer_id: customerId,
+        fulfillment_type: fulfillmentType,
+        requested_date: requestedDate || todayIsoDate(),
+        status: 'pending',
+        payment_status: 'unpaid',
+        fulfillment_status: 'pending',
+        subtotal_amount: selectedSubtotal,
+        discount_amount: 0,
+        delivery_fee: fee,
+        total_amount: total,
+        amount_paid: 0,
+        recipient_phone: recipientPhone.trim() || null,
+        special_instructions: notes.trim() || null,
+        created_at: ts,
+        updated_at: ts,
+        deleted_at: null,
+        _pending: true,
+      };
+
+      await localDb.put('orders', order);
+      await localDb.enqueueMutation({
+        idempotency_key: generateUuid(),
+        entity: 'orders',
+        action: 'create',
+        record_id: orderId,
+        updated_at: ts,
+        data: order,
+      });
+
+      for (const entry of selectedEntries) {
+        const item: OrderItem = {
+          id: generateUuid(),
+          order_id: orderId,
+          product_id: entry.variant.product_id,
+          product_variant_id: entry.variant.id,
+          product_name_snapshot: entry.product?.name ?? 'Product',
+          variant_name_snapshot: entry.variant.name,
+          unit_price: Number(entry.variant.price),
+          quantity: entry.quantity,
+          line_total: entry.lineTotal,
+          created_at: ts,
+          updated_at: ts,
+          deleted_at: null,
+          _pending: true,
+        };
+        await localDb.put('order_items', item);
+        await localDb.enqueueMutation({
+          idempotency_key: generateUuid(),
+          entity: 'order_items',
+          action: 'create',
+          record_id: item.id,
+          updated_at: ts,
+          data: item,
+        });
+      }
+
+      const steps = buildChecklistSteps(orderId, fulfillmentType);
+      await localDb.bulkPut('order_fulfillment_steps', steps);
+      for (const step of steps) {
+        await localDb.enqueueMutation({
+          idempotency_key: generateUuid(),
+          entity: 'order_fulfillment_steps',
+          action: 'create',
+          record_id: step.id,
+          updated_at: ts,
+          data: step,
+        });
+      }
+
+      resetCreate();
+      notifyLocalChange();
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const openEditOrder = (order: Order) => {
+    setEditType(order.fulfillment_type);
+    setEditDate(order.requested_date);
+    setEditFee(String(order.delivery_fee ?? 0));
+    setEditPhone(order.recipient_phone ?? '');
+    setEditNotes(order.special_instructions ?? '');
+    setEditOrderOpen(true);
+  };
+
+  const saveEditOrder = async () => {
+    if (!selectedOrder || savingEdit) return;
+    setSavingEdit(true);
+    try {
+      const ts = nowIso();
+      const fee = editType === 'delivery' ? Math.max(0, Number(editFee) || 0) : 0;
+      const subtotal = Number(selectedOrder.subtotal_amount || 0);
+      const discount = Number(selectedOrder.discount_amount || 0);
+      const total = Math.max(0, Math.round((subtotal - discount + fee) * 100) / 100);
+
+      const updated: Order = {
+        ...selectedOrder,
+        fulfillment_type: editType,
+        requested_date: editDate || selectedOrder.requested_date,
+        delivery_fee: fee,
+        total_amount: total,
+        recipient_phone: editPhone.trim() || null,
+        special_instructions: editNotes.trim() || null,
+        updated_at: ts,
+        _pending: true,
+      };
+
+      await localDb.put('orders', updated);
+      await localDb.enqueueMutation({
+        idempotency_key: generateUuid(),
+        entity: 'orders',
+        action: 'update',
+        record_id: updated.id,
+        updated_at: ts,
+        data: updated,
+      });
+
+      setSelectedOrder(updated);
+      setEditOrderOpen(false);
+      notifyLocalChange();
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const executeToggleStep = async (order: Order, step: OrderFulfillmentStep) => {
+    const targetCompleted = !step.is_completed;
     const ts = nowIso();
-    const orderId = generateUuid();
-    const quantity = Math.max(1, Number(qty) || 1);
-    const unitPrice = Number(variant.price);
-    const subtotal = Math.round(unitPrice * quantity * 100) / 100;
-    const fee = fulfillmentType === 'delivery' ? Math.max(0, Number(deliveryFee) || 0) : 0;
-    const total = Math.round((subtotal + fee) * 100) / 100;
-
-    const order: Order = {
-      id: orderId,
-      order_reference: `ZOI-${todayIsoDate().replace(/-/g, '')}-${orderId.slice(0, 4).toUpperCase()}`,
-      customer_id: customerId,
-      fulfillment_type: fulfillmentType,
-      requested_date: requestedDate || todayIsoDate(),
-      status: 'pending',
-      payment_status: 'unpaid',
-      fulfillment_status: 'pending',
-      subtotal_amount: subtotal,
-      discount_amount: 0,
-      delivery_fee: fee,
-      total_amount: total,
-      amount_paid: 0,
-      recipient_phone: recipientPhone.trim() || null,
-      special_instructions: notes.trim() || null,
-      created_at: ts,
+    const updatedStep: OrderFulfillmentStep = {
+      ...step,
+      is_completed: targetCompleted,
+      completed_at: targetCompleted ? ts : null,
       updated_at: ts,
-      deleted_at: null,
       _pending: true,
     };
-
-    const item: OrderItem = {
-      id: generateUuid(),
-      order_id: orderId,
-      product_id: variant.product_id,
-      product_variant_id: variant.id,
-      product_name_snapshot: productMap.get(variant.product_id) ?? 'Product',
-      variant_name_snapshot: variant.name,
-      unit_price: unitPrice,
-      quantity,
-      line_total: subtotal,
-      created_at: ts,
+    await localDb.put('order_fulfillment_steps', updatedStep);
+    await localDb.enqueueMutation({
+      idempotency_key: generateUuid(),
+      entity: 'order_fulfillment_steps',
+      action: 'update',
+      record_id: step.id,
       updated_at: ts,
-      deleted_at: null,
+      data: updatedStep,
+    });
+
+    const orderSteps = allSteps
+      .filter((s) => s.order_id === order.id)
+      .map((s) => (s.id === step.id ? updatedStep : s));
+    const anyDone = orderSteps.some((s) => s.is_completed);
+    const finalDone = orderSteps.some(
+      (s) => (s.step_key === 'delivered' || s.step_key === 'picked_up') && s.is_completed,
+    );
+
+    const nextStatus: Order['status'] = finalDone ? 'completed' : anyDone ? 'in_progress' : 'pending';
+    const updatedOrder: Order = {
+      ...order,
+      status: nextStatus,
+      completed_at: finalDone ? ts : null,
+      updated_at: ts,
       _pending: true,
     };
-
-    const steps = buildChecklistSteps(orderId, fulfillmentType);
-
-    await localDb.put('orders', order);
+    await localDb.put('orders', updatedOrder);
     await localDb.enqueueMutation({
       idempotency_key: generateUuid(),
       entity: 'orders',
-      action: 'create',
-      record_id: orderId,
+      action: 'update',
+      record_id: order.id,
       updated_at: ts,
-      data: order,
+      data: updatedOrder,
     });
 
-    await localDb.put('order_items', item);
-    await localDb.enqueueMutation({
-      idempotency_key: generateUuid(),
-      entity: 'order_items',
-      action: 'create',
-      record_id: item.id,
-      updated_at: ts,
-      data: item,
-    });
-
-    await localDb.bulkPut('order_fulfillment_steps', steps);
-    for (const step of steps) {
-      await localDb.enqueueMutation({
-        idempotency_key: generateUuid(),
-        entity: 'order_fulfillment_steps',
-        action: 'create',
-        record_id: step.id,
-        updated_at: ts,
-        data: step,
-      });
-    }
-
-    setCreateOpen(false);
-    setRecipientPhone('');
-    setNotes('');
-    setQty('1');
+    setSelectedOrder(updatedOrder);
+    setCompleteConfirm(null);
     notifyLocalChange();
   };
 
   const toggleStep = async (order: Order, step: OrderFulfillmentStep) => {
     const targetCompleted = !step.is_completed;
     const isFinal = step.step_key === 'delivered' || step.step_key === 'picked_up';
-
-    const execute = async () => {
-      const ts = nowIso();
-      const updatedStep: OrderFulfillmentStep = {
-        ...step,
-        is_completed: targetCompleted,
-        completed_at: targetCompleted ? ts : null,
-        updated_at: ts,
-        _pending: true,
-      };
-      await localDb.put('order_fulfillment_steps', updatedStep);
-      await localDb.enqueueMutation({
-        idempotency_key: generateUuid(),
-        entity: 'order_fulfillment_steps',
-        action: 'update',
-        record_id: step.id,
-        updated_at: ts,
-        data: updatedStep,
-      });
-
-      const orderSteps = allSteps
-        .filter((s) => s.order_id === order.id)
-        .map((s) => (s.id === step.id ? updatedStep : s));
-      const anyDone = orderSteps.some((s) => s.is_completed);
-      const finalDone = orderSteps.some(
-        (s) => (s.step_key === 'delivered' || s.step_key === 'picked_up') && s.is_completed,
-      );
-
-      const nextStatus: Order['status'] = finalDone ? 'completed' : anyDone ? 'in_progress' : 'pending';
-      const updatedOrder: Order = {
-        ...order,
-        status: nextStatus,
-        completed_at: finalDone ? ts : null,
-        updated_at: ts,
-        _pending: true,
-      };
-      await localDb.put('orders', updatedOrder);
-      await localDb.enqueueMutation({
-        idempotency_key: generateUuid(),
-        entity: 'orders',
-        action: 'update',
-        record_id: order.id,
-        updated_at: ts,
-        data: updatedOrder,
-      });
-
-      setSelectedOrder(updatedOrder);
-      notifyLocalChange();
-    };
-
     if (targetCompleted && isFinal) {
-      if (Platform.OS === 'web') {
-        if (window.confirm(`Mark ${order.order_reference} as Completed?`)) {
-          await execute();
-        }
-        return;
-      }
-      Alert.alert(
-        'Mark Order Completed?',
-        `Confirm that ${order.order_reference} is ${step.label.toLowerCase()}.`,
-        [
-          { text: 'Not Yet', style: 'cancel' },
-          { text: 'Yes, Complete', onPress: () => execute() },
-        ],
-      );
+      setCompleteConfirm({ order, step });
       return;
     }
-
-    await execute();
+    await executeToggleStep(order, step);
   };
 
   const recordPayment = async (order: Order) => {
@@ -303,8 +445,26 @@ export default function OrdersScreen() {
     notifyLocalChange();
   };
 
-  const visibleOrders = orders.filter(
-    (o) => filterType === 'all' || o.fulfillment_type === filterType,
+  const confirmDeleteOrder = async () => {
+    if (!deleteTarget) return;
+    const ts = nowIso();
+    await localDb.put('orders', { ...deleteTarget, deleted_at: ts, updated_at: ts, _pending: true });
+    await localDb.enqueueMutation({
+      idempotency_key: generateUuid(),
+      entity: 'orders',
+      action: 'delete',
+      record_id: deleteTarget.id,
+      updated_at: ts,
+      data: { id: deleteTarget.id, deleted_at: ts },
+    });
+    setDeleteTarget(null);
+    setSelectedOrder(null);
+    notifyLocalChange();
+  };
+
+  const visibleOrders = useMemo(
+    () => orders.filter((o) => filterType === 'all' || o.fulfillment_type === filterType),
+    [orders, filterType],
   );
 
   const selectedSteps = selectedOrder
@@ -319,52 +479,65 @@ export default function OrdersScreen() {
   return (
     <LiquidBackdrop>
       <SafeAreaView style={styles.safe} edges={['top']}>
-      <ScreenHeader
-        title="Orders"
-        subtitle="Delivery & Customer Pickup checklists"
-        right={
-          <Pressable
-            onPress={() => {
-              setCustomerId(customers[0]?.id ?? '');
-              setSelectedVariantId(variants[0]?.id ?? '');
-              setCreateOpen(true);
-            }}
-            style={styles.addBtn}
-          >
-            <Ionicons name="add" size={18} color="#FFFFFF" />
-            <Text style={styles.addBtnText}>New</Text>
-          </Pressable>
-        }
-      />
+        <ScreenHeader
+          title="Orders"
+          subtitle="Delivery & Customer Pickup checklists"
+          right={
+            <Pressable
+              onPress={() => {
+                setCustomerId(customers[0]?.id ?? '');
+                setSelectedQtyMap({});
+                setCreateOpen(true);
+              }}
+              style={styles.addBtn}
+              accessibilityRole="button"
+              accessibilityLabel="New order"
+            >
+              <Ionicons name="add" size={18} color="#FFFFFF" />
+              <Text style={styles.addBtnText}>New</Text>
+            </Pressable>
+          }
+        />
 
-      {/* Method Filter Tabs */}
-      <View style={styles.tabsRow}>
-        {(['all', 'delivery', 'pickup'] as const).map((tab) => (
-          <Pressable
-            key={tab}
-            onPress={() => setFilterType(tab)}
-            style={[styles.tabChip, filterType === tab && styles.tabChipActive]}
-          >
-            <Text style={[styles.tabText, filterType === tab && styles.tabTextActive]}>
-              {tab === 'all' ? 'All' : tab === 'delivery' ? 'Delivery' : 'Pickup'}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
+        {/* Method Filter Tabs */}
+        <View style={styles.tabsRow}>
+          {(['all', 'delivery', 'pickup'] as const).map((tab) => (
+            <Pressable
+              key={tab}
+              onPress={() => setFilterType(tab)}
+              style={[styles.tabChip, filterType === tab && styles.tabChipActive]}
+            >
+              <Text style={[styles.tabText, filterType === tab && styles.tabTextActive]}>
+                {tab === 'all' ? 'All' : tab === 'delivery' ? 'Delivery' : 'Pickup'}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
 
-      <ScrollView
-        contentContainerStyle={styles.body}
-        refreshControl={<RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />}
-      >
-        {visibleOrders.length === 0 ? (
-          <Text style={styles.empty}>No orders yet. Tap + New to create one offline.</Text>
-        ) : (
-          visibleOrders.map((o) => {
+        <FlatList
+          data={visibleOrders}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.body}
+          refreshControl={
+            <RefreshControl
+              refreshing={status === 'syncing'}
+              onRefresh={triggerSync}
+              tintColor={theme.primary}
+            />
+          }
+          ListEmptyComponent={
+            loading ? (
+              <SkeletonCard count={4} />
+            ) : (
+              <Text style={styles.empty}>No orders yet. Tap + New to create one offline.</Text>
+            )
+          }
+          renderItem={({ item: o }) => {
             const steps = allSteps.filter((s) => s.order_id === o.id);
             const done = steps.filter((s) => s.is_completed).length;
             const pct = steps.length > 0 ? Math.round((done / steps.length) * 100) : 0;
             return (
-              <Pressable key={o.id} onPress={() => setSelectedOrder(o)} style={styles.card}>
+              <Pressable onPress={() => setSelectedOrder(o)} style={styles.card}>
                 <View style={styles.rowBetween}>
                   <View style={styles.rowGap}>
                     <Text style={styles.ref}>{o.order_reference}</Text>
@@ -373,171 +546,408 @@ export default function OrdersScreen() {
                   <Text style={styles.total}>{formatMoney(o.total_amount)}</Text>
                 </View>
                 <Text style={styles.meta}>
-                  {customerMap.get(o.customer_id) ?? 'Customer'} · {o.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'} · {o.status}
+                  {customerMap.get(o.customer_id) ?? 'Customer'} · {o.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'} · {formatManilaDate(o.requested_date)}
                 </Text>
                 <View style={styles.progressTrack}>
-                  <View style={[styles.progressFill, { width: `${pct}%`, backgroundColor: pct === 100 ? theme.success : theme.primary }]} />
+                  <View
+                    style={[
+                      styles.progressFill,
+                      { width: `${pct}%`, backgroundColor: pct === 100 ? theme.success : theme.primary },
+                    ]}
+                  />
                 </View>
-                <Text style={styles.progressLbl}>Checklist {pct}% ({done}/{steps.length}) · Paid {formatMoney(o.amount_paid)}</Text>
+                <Text style={styles.progressLbl}>
+                  Checklist {pct}% ({done}/{steps.length}) · Paid {formatMoney(o.amount_paid)} · {o.status}
+                </Text>
               </Pressable>
             );
-          })
-        )}
-      </ScrollView>
+          }}
+        />
 
-      {/* Order Detail & Interactive 6-Step Checklist Modal */}
-      <Modal visible={Boolean(selectedOrder)} transparent animationType="slide" onRequestClose={() => setSelectedOrder(null)}>
-        <View style={styles.modalBg}>
-          <ScrollView contentContainerStyle={styles.modalScroll}>
-            {selectedOrder ? (
-              <View style={styles.modalCard}>
-                <View style={styles.rowBetween}>
-                  <Text style={styles.modalTitle}>{selectedOrder.order_reference}</Text>
-                  <Pressable onPress={() => setSelectedOrder(null)}>
-                    <Ionicons name="close" size={24} color={theme.muted} />
-                  </Pressable>
-                </View>
-                <Text style={styles.meta}>
-                  {customerMap.get(selectedOrder.customer_id) ?? 'Customer'} · {selectedOrder.fulfillment_type.toUpperCase()} · {selectedOrder.status.toUpperCase()}
-                </Text>
-                {selectedOrder.recipient_phone ? (
-                  <Text style={styles.meta}>Phone: {selectedOrder.recipient_phone}</Text>
-                ) : null}
-
-                {/* Items */}
-                <View style={styles.sectionBox}>
-                  <Text style={styles.sectionLbl}>Items</Text>
-                  {selectedItems.map((item) => (
-                    <Text key={item.id} style={styles.itemLine}>
-                      {item.quantity}× {item.product_name_snapshot} ({item.variant_name_snapshot}) — {formatMoney(item.line_total)}
-                    </Text>
-                  ))}
-                  <Text style={styles.balanceLine}>
-                    Total: {formatMoney(selectedOrder.total_amount)} · Paid: {formatMoney(selectedOrder.amount_paid)}
+        {/* Order Detail & Interactive 6-Step Checklist Modal */}
+        <Modal
+          visible={Boolean(selectedOrder)}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setSelectedOrder(null)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalBg}
+          >
+            <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+              {selectedOrder ? (
+                <View style={styles.modalCard}>
+                  <View style={styles.rowBetween}>
+                    <Text style={styles.modalTitle}>{selectedOrder.order_reference}</Text>
+                    <View style={styles.rowGap}>
+                      <AppButton
+                        icon="create-outline"
+                        variant="icon"
+                        onPress={() => openEditOrder(selectedOrder)}
+                        accessibilityLabel="Edit order"
+                      />
+                      <AppButton
+                        icon="trash-outline"
+                        variant="icon"
+                        iconColor={theme.danger}
+                        onPress={() => setDeleteTarget(selectedOrder)}
+                        accessibilityLabel="Delete order"
+                      />
+                      <AppButton
+                        icon="close"
+                        variant="icon"
+                        onPress={() => setSelectedOrder(null)}
+                        accessibilityLabel="Close order details"
+                      />
+                    </View>
+                  </View>
+                  <Text style={styles.meta}>
+                    {customerMap.get(selectedOrder.customer_id) ?? 'Customer'} · {selectedOrder.fulfillment_type.toUpperCase()} · {selectedOrder.status.toUpperCase()}
                   </Text>
+                  <Text style={styles.meta}>
+                    Requested: {formatManilaDate(selectedOrder.requested_date)}
+                    {selectedOrder.recipient_phone ? ` · Phone: ${selectedOrder.recipient_phone}` : ''}
+                  </Text>
+                  <Text style={styles.timestampMeta}>
+                    Created: {formatManilaDateTime(selectedOrder.created_at)} · Updated: {formatManilaDateTime(selectedOrder.updated_at)}
+                  </Text>
+
+                  {/* Items */}
+                  <View style={styles.sectionBox}>
+                    <Text style={styles.sectionLbl}>Items</Text>
+                    {selectedItems.map((item) => (
+                      <Text key={item.id} style={styles.itemLine}>
+                        {item.quantity}× {item.product_name_snapshot} ({item.variant_name_snapshot}) — {formatMoney(item.line_total)}
+                      </Text>
+                    ))}
+                    <Text style={styles.balanceLine}>
+                      Total: {formatMoney(selectedOrder.total_amount)} · Paid: {formatMoney(selectedOrder.amount_paid)}
+                    </Text>
+                  </View>
+
+                  {/* Checklist */}
+                  <Text style={styles.sectionLbl}>
+                    {selectedOrder.fulfillment_type === 'delivery' ? 'Delivery Checklist' : 'Customer Pickup Checklist'}
+                  </Text>
+                  {selectedSteps.map((step) => (
+                    <Pressable
+                      key={step.id}
+                      onPress={() => toggleStep(selectedOrder, step)}
+                      style={[styles.stepRow, step.is_completed && styles.stepRowDone]}
+                    >
+                      <Ionicons
+                        name={step.is_completed ? 'checkbox' : 'square-outline'}
+                        size={22}
+                        color={step.is_completed ? theme.primary : theme.muted}
+                      />
+                      <Text style={[styles.stepText, step.is_completed && styles.stepTextDone]}>
+                        {step.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+
+                  {/* Quick Payment */}
+                  {Number(selectedOrder.total_amount) - Number(selectedOrder.amount_paid) > 0 ? (
+                    <View style={styles.payRow}>
+                      <TextInput
+                        value={payAmount}
+                        onChangeText={setPayAmount}
+                        placeholder="Record payment (₱)"
+                        keyboardType="decimal-pad"
+                        placeholderTextColor={theme.muted}
+                        style={[styles.input, { flex: 1 }]}
+                      />
+                      <AppButton label="Pay" onPress={() => recordPayment(selectedOrder)} />
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </Modal>
+
+        {/* Edit Order Modal */}
+        <Modal
+          visible={editOrderOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setEditOrderOpen(false)}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalBg}
+          >
+            <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>Edit Order</Text>
+                <Text style={styles.sectionLbl}>Fulfillment Method</Text>
+                <View style={styles.tabsRowInline}>
+                  {(['delivery', 'pickup'] as const).map((t) => (
+                    <Pressable
+                      key={t}
+                      onPress={() => setEditType(t)}
+                      style={[styles.tabChip, editType === t && styles.tabChipActive]}
+                    >
+                      <Text style={[styles.tabText, editType === t && styles.tabTextActive]}>
+                        {t === 'delivery' ? 'Delivery' : 'Pickup'}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+                <TextInput value={editDate} onChangeText={setEditDate} placeholder="YYYY-MM-DD" placeholderTextColor={theme.muted} style={styles.input} />
+                {editType === 'delivery' ? (
+                  <TextInput value={editFee} onChangeText={setEditFee} placeholder="Delivery Fee (₱)" keyboardType="decimal-pad" placeholderTextColor={theme.muted} style={styles.input} />
+                ) : null}
+                <TextInput value={editPhone} onChangeText={setEditPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
+                <TextInput value={editNotes} onChangeText={setEditNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
+                <View style={styles.modalBtns}>
+                  <AppButton label="Cancel" variant="outline" onPress={() => setEditOrderOpen(false)} />
+                  <AppButton label="Save Changes" loading={savingEdit} onPress={saveEditOrder} />
+                </View>
+              </View>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </Modal>
+
+        {/* Create Order Modal */}
+        <Modal
+          visible={createOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={resetCreate}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalBg}
+          >
+            <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
+              <View style={styles.modalCard}>
+                <Text style={styles.modalTitle}>Create Order (Offline-Ready)</Text>
+
+                <Text style={styles.sectionLbl}>Fulfillment Method</Text>
+                <View style={styles.tabsRowInline}>
+                  {(['delivery', 'pickup'] as const).map((t) => (
+                    <Pressable
+                      key={t}
+                      onPress={() => setFulfillmentType(t)}
+                      style={[styles.tabChip, fulfillmentType === t && styles.tabChipActive]}
+                    >
+                      <Text style={[styles.tabText, fulfillmentType === t && styles.tabTextActive]}>
+                        {t === 'delivery' ? 'Delivery' : 'Customer Pickup'}
+                      </Text>
+                    </Pressable>
+                  ))}
                 </View>
 
-                {/* Checklist */}
-                <Text style={styles.sectionLbl}>
-                  {selectedOrder.fulfillment_type === 'delivery' ? 'Delivery Checklist' : 'Customer Pickup Checklist'}
-                </Text>
-                {selectedSteps.map((step) => (
-                  <Pressable
-                    key={step.id}
-                    onPress={() => toggleStep(selectedOrder, step)}
-                    style={[styles.stepRow, step.is_completed && styles.stepRowDone]}
-                  >
-                    <Ionicons
-                      name={step.is_completed ? 'checkbox' : 'square-outline'}
-                      size={22}
-                      color={step.is_completed ? theme.primary : theme.muted}
-                    />
-                    <Text style={[styles.stepText, step.is_completed && styles.stepTextDone]}>
-                      {step.label}
-                    </Text>
-                  </Pressable>
-                ))}
-
-                {/* Quick Payment */}
-                {Number(selectedOrder.total_amount) - Number(selectedOrder.amount_paid) > 0 ? (
-                  <View style={styles.payRow}>
-                    <TextInput
-                      value={payAmount}
-                      onChangeText={setPayAmount}
-                      placeholder="Record payment (₱)"
-                      keyboardType="decimal-pad"
-                      placeholderTextColor={theme.muted}
-                      style={[styles.input, { flex: 1 }]}
-                    />
-                    <Pressable onPress={() => recordPayment(selectedOrder)} style={styles.saveBtn}>
-                      <Text style={styles.saveText}>Pay</Text>
+                <Text style={styles.sectionLbl}>Customer</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                  {customers.map((c) => (
+                    <Pressable
+                      key={c.id}
+                      onPress={() => setCustomerId(c.id)}
+                      style={[styles.selectChip, customerId === c.id && styles.selectChipActive]}
+                    >
+                      <Text style={[styles.selectText, customerId === c.id && styles.selectTextActive]}>
+                        {c.name}
+                      </Text>
                     </Pressable>
+                  ))}
+                </ScrollView>
+
+                {/* All-in-One Product Picker Button */}
+                <Text style={styles.sectionLbl}>Products</Text>
+                <AppButton
+                  label={
+                    selectedItemCount > 0
+                      ? `Choose Products (${selectedItemCount} selected · ${formatMoney(selectedSubtotal)})`
+                      : 'Choose Products (All in One Place)'
+                  }
+                  variant="secondary"
+                  icon="apps-outline"
+                  fullWidth
+                  onPress={() => setPickerOpen(true)}
+                />
+
+                {selectedEntries.length > 0 ? (
+                  <View style={styles.sectionBox}>
+                    {selectedEntries.map((e) => (
+                      <View key={e.variant.id} style={styles.rowBetween}>
+                        <Text style={styles.itemLine}>
+                          {e.quantity}× {e.product?.name} ({e.variant.name})
+                        </Text>
+                        <Text style={[styles.itemLine, { fontWeight: '700' }]}>
+                          {formatMoney(e.lineTotal)}
+                        </Text>
+                      </View>
+                    ))}
+                    <Text style={styles.balanceLine}>
+                      Estimated Total: {formatMoney(createTotal)}
+                    </Text>
                   </View>
                 ) : null}
+
+                <TextInput value={requestedDate} onChangeText={setRequestedDate} placeholder="YYYY-MM-DD (Asia/Manila)" placeholderTextColor={theme.muted} style={styles.input} />
+                {fulfillmentType === 'delivery' ? (
+                  <TextInput value={deliveryFee} onChangeText={setDeliveryFee} placeholder="Delivery Fee (₱)" keyboardType="decimal-pad" placeholderTextColor={theme.muted} style={styles.input} />
+                ) : null}
+                <TextInput value={recipientPhone} onChangeText={setRecipientPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
+                <TextInput value={notes} onChangeText={setNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
+
+                <View style={styles.modalBtns}>
+                  <AppButton label="Cancel" variant="outline" onPress={resetCreate} disabled={creating} />
+                  <AppButton
+                    label="Create Order"
+                    loading={creating}
+                    disabled={!customerId || selectedEntries.length === 0}
+                    onPress={createOrder}
+                  />
+                </View>
               </View>
-            ) : null}
-          </ScrollView>
-        </View>
-      </Modal>
+            </ScrollView>
+          </KeyboardAvoidingView>
+        </Modal>
 
-      {/* Create Order Modal */}
-      <Modal visible={createOpen} transparent animationType="slide" onRequestClose={() => setCreateOpen(false)}>
-        <View style={styles.modalBg}>
-          <ScrollView contentContainerStyle={styles.modalScroll}>
-            <View style={styles.modalCard}>
-              <Text style={styles.modalTitle}>Create Order (Offline-Ready)</Text>
-
-              <Text style={styles.sectionLbl}>Fulfillment Method</Text>
-              <View style={styles.tabsRow}>
-                {(['delivery', 'pickup'] as const).map((t) => (
-                  <Pressable
-                    key={t}
-                    onPress={() => setFulfillmentType(t)}
-                    style={[styles.tabChip, fulfillmentType === t && styles.tabChipActive]}
-                  >
-                    <Text style={[styles.tabText, fulfillmentType === t && styles.tabTextActive]}>
-                      {t === 'delivery' ? 'Delivery' : 'Customer Pickup'}
-                    </Text>
-                  </Pressable>
-                ))}
+        {/* All-in-One Product Picker Modal */}
+        <Modal
+          visible={pickerOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setPickerOpen(false)}
+        >
+          <View style={styles.modalBg}>
+            <View style={[styles.modalCard, styles.pickerCard]}>
+              <View style={styles.rowBetween}>
+                <View>
+                  <Text style={styles.modalTitle}>Choose Products</Text>
+                  <Text style={styles.meta}>Tap + / − to pick items in one place</Text>
+                </View>
+                <AppButton
+                  icon="close"
+                  variant="icon"
+                  onPress={() => setPickerOpen(false)}
+                  accessibilityLabel="Close product picker"
+                />
               </View>
 
-              <Text style={styles.sectionLbl}>Customer</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                {customers.map((c) => (
+              <TextInput
+                value={pickerSearch}
+                onChangeText={setPickerSearch}
+                placeholder="Search products or sizes..."
+                placeholderTextColor={theme.muted}
+                style={styles.input}
+              />
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 4 }}>
+                {(['All', ...PRODUCT_CATEGORIES] as const).map((cat) => (
                   <Pressable
-                    key={c.id}
-                    onPress={() => setCustomerId(c.id)}
-                    style={[styles.selectChip, customerId === c.id && styles.selectChipActive]}
+                    key={cat}
+                    onPress={() => setPickerCategory(cat)}
+                    style={[styles.tabChip, pickerCategory === cat && styles.tabChipActive]}
                   >
-                    <Text style={[styles.selectText, customerId === c.id && styles.selectTextActive]}>
-                      {c.name}
+                    <Text style={[styles.tabText, pickerCategory === cat && styles.tabTextActive]}>
+                      {cat}
                     </Text>
                   </Pressable>
                 ))}
               </ScrollView>
 
-              <Text style={styles.sectionLbl}>Product Variant</Text>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                {variants.map((v) => (
-                  <Pressable
-                    key={v.id}
-                    onPress={() => setSelectedVariantId(v.id)}
-                    style={[styles.selectChip, selectedVariantId === v.id && styles.selectChipActive]}
-                  >
-                    <Text style={[styles.selectText, selectedVariantId === v.id && styles.selectTextActive]}>
-                      {productMap.get(v.product_id)} · {v.name} ({formatMoney(v.price)})
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>
+              <FlatList
+                data={pickerProducts}
+                keyExtractor={(item) => item.product.id}
+                style={{ maxHeight: 380 }}
+                contentContainerStyle={{ gap: 10, paddingVertical: 6 }}
+                ListEmptyComponent={
+                  <Text style={styles.empty}>No matching products found.</Text>
+                }
+                renderItem={({ item: { product, variants: pVars } }) => {
+                  const img = product.image_url || product.local_image_uri;
+                  return (
+                    <View style={styles.pickerItem}>
+                      <View style={styles.pickerHeader}>
+                        {img ? (
+                          <Image source={{ uri: img }} style={styles.pickerThumb} />
+                        ) : (
+                          <View style={[styles.pickerThumb, styles.pickerThumbPlaceholder]}>
+                            <Ionicons name="cafe-outline" size={20} color={theme.ink} />
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.pickerProdName}>{product.name}</Text>
+                          {product.category ? (
+                            <Text style={styles.meta}>{product.category}</Text>
+                          ) : null}
+                        </View>
+                      </View>
+                      {pVars.map((v) => {
+                        const q = selectedQtyMap[v.id] ?? 0;
+                        return (
+                          <View key={v.id} style={styles.pickerVarRow}>
+                            <View style={{ flex: 1 }}>
+                              <Text style={styles.pickerVarName}>{v.name}</Text>
+                              <Text style={styles.pickerVarPrice}>{formatMoney(v.price)}</Text>
+                            </View>
+                            <View style={styles.stepper}>
+                              <AppButton
+                                icon="remove"
+                                variant="icon"
+                                onPress={() => bumpQty(v.id, -1)}
+                                disabled={q === 0}
+                                accessibilityLabel={`Decrease ${v.name}`}
+                              />
+                              <Text style={styles.stepperQty}>{q}</Text>
+                              <AppButton
+                                icon="add"
+                                variant="icon"
+                                onPress={() => bumpQty(v.id, 1)}
+                                accessibilityLabel={`Increase ${v.name}`}
+                              />
+                            </View>
+                          </View>
+                        );
+                      })}
+                    </View>
+                  );
+                }}
+              />
 
-              <TextInput value={qty} onChangeText={setQty} placeholder="Quantity" keyboardType="number-pad" placeholderTextColor={theme.muted} style={styles.input} />
-              <TextInput value={requestedDate} onChangeText={setRequestedDate} placeholder="YYYY-MM-DD" placeholderTextColor={theme.muted} style={styles.input} />
-              {fulfillmentType === 'delivery' ? (
-                <TextInput value={deliveryFee} onChangeText={setDeliveryFee} placeholder="Delivery Fee (₱)" keyboardType="decimal-pad" placeholderTextColor={theme.muted} style={styles.input} />
-              ) : null}
-              <TextInput value={recipientPhone} onChangeText={setRecipientPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
-              <TextInput value={notes} onChangeText={setNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
-
-              <View style={styles.modalBtns}>
-                <Pressable
-                  onPress={() => {
-                    setCreateOpen(false);
-                    setRecipientPhone('');
-                  }}
-                  style={styles.cancelBtn}
-                >
-                  <Text style={styles.cancelText}>Cancel</Text>
-                </Pressable>
-                <Pressable onPress={createOrder} style={styles.saveBtn}>
-                  <Text style={styles.saveText}>Create Order</Text>
-                </Pressable>
+              <View style={styles.pickerFooter}>
+                <View>
+                  <Text style={styles.pickerTotalLbl}>{selectedItemCount} item(s)</Text>
+                  <Text style={styles.pickerTotalVal}>{formatMoney(selectedSubtotal)}</Text>
+                </View>
+                <AppButton
+                  label="Done"
+                  icon="checkmark"
+                  onPress={() => setPickerOpen(false)}
+                />
               </View>
             </View>
-          </ScrollView>
-        </View>
-      </Modal>
+          </View>
+        </Modal>
+
+        <ConfirmDialog
+          visible={Boolean(completeConfirm)}
+          title="Mark Order Completed?"
+          message={`Confirm that ${completeConfirm?.order.order_reference ?? ''} is ${completeConfirm?.step.label.toLowerCase() ?? 'complete'}.`}
+          confirmLabel="Yes, Complete"
+          onConfirm={() => {
+            if (completeConfirm) {
+              return executeToggleStep(completeConfirm.order, completeConfirm.step);
+            }
+          }}
+          onCancel={() => setCompleteConfirm(null)}
+        />
+
+        <ConfirmDialog
+          visible={Boolean(deleteTarget)}
+          title="Delete Order?"
+          message={`Are you sure you want to delete ${deleteTarget?.order_reference ?? ''}?`}
+          confirmLabel="Delete"
+          destructive
+          onConfirm={confirmDeleteOrder}
+          onCancel={() => setDeleteTarget(null)}
+        />
       </SafeAreaView>
     </LiquidBackdrop>
   );
@@ -545,46 +955,58 @@ export default function OrdersScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
-  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 13, paddingVertical: 7 },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   tabsRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4 },
-  tabChip: { ...glassPill, paddingHorizontal: 15, paddingVertical: 7 },
+  tabsRowInline: { flexDirection: 'row', gap: 8 },
+  tabChip: { ...glassPill, paddingHorizontal: 14, paddingVertical: 7 },
   tabChipActive: { ...glassPillActive },
   tabText: { fontSize: 12, fontWeight: '600', color: theme.muted },
   tabTextActive: { color: '#FFFFFF' },
-  body: { padding: 16, gap: 12, paddingBottom: 104 },
+  body: { padding: 16, gap: 12, paddingBottom: 108 },
   empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },
-  card: { ...glassCard, padding: 16, gap: 6 },
-  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  card: { ...glassCard, padding: 16, gap: 6, marginBottom: 10 },
+  rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   ref: { fontSize: 15, fontWeight: '700', color: theme.ink, letterSpacing: -0.2 },
   pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
   total: { fontSize: 16, fontWeight: '700', color: theme.ink, letterSpacing: -0.3 },
   meta: { fontSize: 12, color: theme.muted },
+  timestampMeta: { fontSize: 10, color: theme.muted },
   progressTrack: { height: 7, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.08)', overflow: 'hidden', marginTop: 4 },
   progressFill: { height: '100%', borderRadius: 999 },
   progressLbl: { fontSize: 11, color: theme.muted },
-  modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.42)', justifyContent: 'center' },
+  modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.45)', justifyContent: 'center' },
   modalScroll: { padding: 16, justifyContent: 'center', flexGrow: 1 },
   modalCard: { ...glassModal, padding: 22, gap: 10 },
+  pickerCard: { margin: 14, maxHeight: '90%' },
   modalTitle: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.3 },
   sectionBox: { backgroundColor: 'rgba(15, 23, 42, 0.05)', borderRadius: 16, padding: 12, gap: 4 },
   sectionLbl: { fontSize: 12, fontWeight: '600', color: theme.ink, marginTop: 4 },
   itemLine: { fontSize: 12, color: theme.ink },
   balanceLine: { fontSize: 12, fontWeight: '700', color: theme.ink, marginTop: 4 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.08)', backgroundColor: 'rgba(255, 255, 255, 0.65)' },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.08)', backgroundColor: 'rgba(255, 255, 255, 0.65)', minHeight: 48 },
   stepRowDone: { backgroundColor: 'rgba(10, 10, 12, 0.07)', borderColor: 'rgba(10, 10, 12, 0.16)' },
   stepText: { fontSize: 13, fontWeight: '600', color: theme.ink, flex: 1 },
   stepTextDone: { color: theme.muted, textDecorationLine: 'line-through' },
-  payRow: { flexDirection: 'row', gap: 8, marginTop: 6 },
+  payRow: { flexDirection: 'row', gap: 8, marginTop: 6, alignItems: 'center' },
   selectChip: { ...glassPill, paddingHorizontal: 13, paddingVertical: 8 },
   selectChipActive: { ...glassPillActive },
   selectText: { fontSize: 12, fontWeight: '600', color: theme.muted },
   selectTextActive: { color: '#FFFFFF' },
   input: { ...glassInput, paddingHorizontal: 14, paddingVertical: 11, fontSize: 14, color: theme.ink },
-  modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 },
-  cancelBtn: { paddingHorizontal: 16, paddingVertical: 10, borderRadius: 999, borderWidth: 1, borderColor: 'rgba(15, 23, 42, 0.12)', backgroundColor: 'rgba(255, 255, 255, 0.65)' },
-  cancelText: { fontWeight: '600', color: theme.muted },
-  saveBtn: { paddingHorizontal: 20, paddingVertical: 10, borderRadius: 999, backgroundColor: theme.primary, justifyContent: 'center' },
-  saveText: { fontWeight: '600', color: '#FFFFFF' },
+  modalBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8, flexWrap: 'wrap' },
+  pickerItem: { backgroundColor: 'rgba(255,255,255,0.65)', borderRadius: 18, padding: 12, borderWidth: 1, borderColor: 'rgba(15,23,42,0.08)', gap: 8 },
+  pickerHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  pickerThumb: { width: 44, height: 44, borderRadius: 12, backgroundColor: theme.surfaceAlt },
+  pickerThumbPlaceholder: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(10,10,12,0.06)' },
+  pickerProdName: { fontSize: 14, fontWeight: '700', color: theme.ink },
+  pickerVarRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: 'rgba(15,23,42,0.05)' },
+  pickerVarName: { fontSize: 13, fontWeight: '600', color: theme.ink },
+  pickerVarPrice: { fontSize: 12, fontWeight: '700', color: theme.accent },
+  stepper: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  stepperQty: { minWidth: 22, textAlign: 'center', fontSize: 15, fontWeight: '700', color: theme.ink },
+  pickerFooter: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(15,23,42,0.08)' },
+  pickerTotalLbl: { fontSize: 11, color: theme.muted, fontWeight: '600' },
+  pickerTotalVal: { fontSize: 18, fontWeight: '700', color: theme.ink },
 });

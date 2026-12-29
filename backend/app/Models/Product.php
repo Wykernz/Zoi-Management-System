@@ -20,7 +20,9 @@ class Product extends Model
         'id',
         'name',
         'slug',
+        'category',
         'description',
+        'cost_price',
         'image_url',
         'is_available',
         'is_archived',
@@ -29,6 +31,7 @@ class Product extends Model
     protected function casts(): array
     {
         return [
+            'cost_price' => 'decimal:2',
             'is_available' => 'boolean',
             'is_archived' => 'boolean',
         ];

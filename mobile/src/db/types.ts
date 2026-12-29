@@ -15,6 +15,9 @@ export interface LocalDatabase {
   enqueueMutation(mutation: Omit<OutboxMutation, 'attempts' | 'next_retry_at' | 'created_at'>): Promise<void>;
   getPendingMutations(): Promise<OutboxMutation[]>;
   getPendingMutationCount(): Promise<number>;
+  getFailedCount(): Promise<number>;
+  getFailedItems(): Promise<Array<{ id: string; entity: string; error: string }>>;
+  retryFailed(): Promise<void>;
   markMutationDone(idempotencyKey: string): Promise<void>;
   recordMutationFailure(idempotencyKey: string, errorMessage: string): Promise<void>;
   patchOutboxRecordField(entity: SyncEntityName, recordId: string, field: string, value: string): Promise<void>;

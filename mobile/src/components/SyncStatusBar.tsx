@@ -1,11 +1,30 @@
-import React from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSync } from '@/sync/SyncContext';
-import { glassCardDark } from '@/theme';
+import { localDb } from '@/db';
+import { AppButton } from './AppButton';
+import { formatManilaDateTime, glassCardDark, glassModal, theme } from '@/theme';
 
 export function SyncStatusBar() {
-  const { status, pendingCount, triggerSync } = useSync();
+  const { status, pendingCount, failedCount, lastSyncedAt, lastError, triggerSync, retryFailed } =
+    useSync();
+  const [open, setOpen] = useState(false);
+  const [failedItems, setFailedItems] = useState<Array<{ id: string; entity: string; error: string }>>([]);
+
+  useEffect(() => {
+    if (open) {
+      localDb.getFailedItems().then(setFailedItems).catch(() => setFailedItems([]));
+    }
+  }, [open, failedCount, status]);
 
   const config = (() => {
     if (status === 'waking') {
@@ -21,29 +40,110 @@ export function SyncStatusBar() {
         label: pendingCount > 0 ? `Offline · ${pendingCount}` : 'Offline',
       };
     }
+    if (status === 'failed' || failedCount > 0) {
+      return {
+        dot: '#F87171',
+        fg: '#FEE2E2',
+        label: `Failed (${failedCount})`,
+      };
+    }
     if (status === 'error') {
       return {
         dot: '#F87171',
         fg: '#FEE2E2',
-        label: pendingCount > 0 ? `Retry (${pendingCount})` : 'Retry sync',
+        label: pendingCount > 0 ? `Retry (${pendingCount})` : 'Sync Failed',
       };
     }
     if (pendingCount > 0) {
-      return { dot: '#60A5FA', fg: '#DBEAFE', label: `${pendingCount} pending` };
+      return { dot: '#60A5FA', fg: '#DBEAFE', label: `Pending (${pendingCount})` };
     }
-    return { dot: '#4ADE80', fg: '#FFFFFF', label: 'All synced' };
+    return { dot: '#4ADE80', fg: '#FFFFFF', label: 'Synced' };
   })();
 
   return (
-    <Pressable onPress={() => triggerSync()} style={styles.chip}>
-      {status === 'syncing' || status === 'waking' ? (
-        <ActivityIndicator size="small" color={config.fg} />
-      ) : (
-        <View style={[styles.dot, { backgroundColor: config.dot }]} />
-      )}
-      <Text style={[styles.label, { color: config.fg }]}>{config.label}</Text>
-      <Ionicons name="refresh" size={12} color={config.fg} />
-    </Pressable>
+    <>
+      <Pressable
+        onPress={() => setOpen(true)}
+        style={styles.chip}
+        accessibilityRole="button"
+        accessibilityLabel={`Sync status: ${config.label}`}
+      >
+        {status === 'syncing' || status === 'waking' ? (
+          <ActivityIndicator size="small" color={config.fg} />
+        ) : (
+          <View style={[styles.dot, { backgroundColor: config.dot }]} />
+        )}
+        <Text style={[styles.label, { color: config.fg }]}>{config.label}</Text>
+        <Ionicons name="chevron-down" size={11} color={config.fg} />
+      </Pressable>
+
+      <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
+        <View style={styles.backdrop}>
+          <View style={styles.modal}>
+            <View style={styles.headerRow}>
+              <Text style={styles.title}>Sync Status</Text>
+              <AppButton icon="close" variant="icon" onPress={() => setOpen(false)} accessibilityLabel="Close sync status" />
+            </View>
+
+            <View style={styles.statGrid}>
+              <View style={styles.stat}>
+                <Text style={styles.statVal}>{pendingCount}</Text>
+                <Text style={styles.statLbl}>Pending</Text>
+              </View>
+              <View style={styles.stat}>
+                <Text style={[styles.statVal, failedCount > 0 && { color: theme.danger }]}>
+                  {failedCount}
+                </Text>
+                <Text style={styles.statLbl}>Failed</Text>
+              </View>
+            </View>
+
+            <Text style={styles.meta}>
+              Last synced (Asia/Manila): {formatManilaDateTime(lastSyncedAt)}
+            </Text>
+
+            {lastError ? (
+              <View style={styles.errorBox}>
+                <Text style={styles.errorText}>{lastError}</Text>
+              </View>
+            ) : null}
+
+            {failedItems.length > 0 ? (
+              <ScrollView style={styles.failedList}>
+                {failedItems.map((item) => (
+                  <View key={item.id} style={styles.failedRow}>
+                    <Text style={styles.failedEntity}>{item.entity}</Text>
+                    <Text style={styles.failedErr}>{item.error}</Text>
+                  </View>
+                ))}
+              </ScrollView>
+            ) : null}
+
+            <View style={styles.actions}>
+              {failedCount > 0 ? (
+                <AppButton
+                  label="Retry Failed"
+                  variant="destructive"
+                  icon="refresh"
+                  onPress={async () => {
+                    await retryFailed();
+                    setOpen(false);
+                  }}
+                />
+              ) : null}
+              <AppButton
+                label="Sync Now"
+                icon="cloud-upload-outline"
+                loading={status === 'syncing' || status === 'waking'}
+                onPress={async () => {
+                  await triggerSync();
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+    </>
   );
 }
 
@@ -53,17 +153,54 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    minHeight: 36,
   },
-  dot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
+  dot: { width: 7, height: 7, borderRadius: 4 },
+  label: { fontSize: 11, fontWeight: '600', letterSpacing: -0.1 },
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.45)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 20,
   },
-  label: {
-    fontSize: 11,
-    fontWeight: '600',
-    letterSpacing: -0.1,
+  modal: {
+    ...glassModal,
+    width: '100%',
+    maxWidth: 400,
+    padding: 22,
+    gap: 12,
   },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  title: { fontSize: 19, fontWeight: '700', color: theme.ink },
+  statGrid: { flexDirection: 'row', gap: 10 },
+  stat: {
+    flex: 1,
+    borderRadius: 16,
+    backgroundColor: 'rgba(15, 23, 42, 0.05)',
+    padding: 12,
+    alignItems: 'center',
+  },
+  statVal: { fontSize: 22, fontWeight: '700', color: theme.ink },
+  statLbl: { fontSize: 11, fontWeight: '600', color: theme.muted, marginTop: 2 },
+  meta: { fontSize: 12, color: theme.muted },
+  errorBox: {
+    backgroundColor: theme.dangerSoft,
+    borderRadius: 12,
+    padding: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(220,38,38,0.2)',
+  },
+  errorText: { fontSize: 12, color: theme.danger, fontWeight: '500' },
+  failedList: { maxHeight: 140 },
+  failedRow: {
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(15,23,42,0.06)',
+  },
+  failedEntity: { fontSize: 12, fontWeight: '700', color: theme.ink, textTransform: 'capitalize' },
+  failedErr: { fontSize: 11, color: theme.muted, marginTop: 2 },
+  actions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 4 },
 });

@@ -38,10 +38,24 @@ export interface Customer extends BaseRecord {
   notes?: string | null;
 }
 
+export const PRODUCT_CATEGORIES = [
+  'Cakes',
+  'Cupcakes',
+  'Cookies',
+  'Pasta Trays',
+  'Pastries',
+  'Beverages',
+  'Other',
+] as const;
+
+export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
+
 export interface Product extends BaseRecord {
   name: string;
   slug?: string;
+  category?: string | null;
   description?: string | null;
+  cost_price?: number | string | null;
   image_url?: string | null;
   local_image_uri?: string | null;
   is_available: boolean;
@@ -183,4 +197,4 @@ export interface DashboardKpis {
   trend: Array<{ date: string; label: string; sales: number; orders: number }>;
 }
 
-export type SyncStatus = 'idle' | 'syncing' | 'waking' | 'offline' | 'error';
+export type SyncStatus = 'idle' | 'syncing' | 'waking' | 'offline' | 'failed' | 'error';

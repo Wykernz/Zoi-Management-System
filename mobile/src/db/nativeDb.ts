@@ -149,7 +149,22 @@ export const nativeDb: LocalDatabase = {
         const records = changes[entity];
         if (!records || records.length === 0) continue;
         for (const r of records) {
-          const cleaned = { ...r, _pending: false };
+          const existingRow = await db.getFirstAsync<{ payload: string }>(
+            'SELECT payload FROM records WHERE entity = ? AND id = ?',
+            [entity, r.id],
+          );
+          const existing = existingRow ? (JSON.parse(existingRow.payload) as Record<string, any>) : null;
+          const incoming = r as Record<string, any>;
+          const cleaned = {
+            ...r,
+            ...(existing?.local_image_uri && !incoming.image_url
+              ? { local_image_uri: existing.local_image_uri }
+              : {}),
+            ...(existing?.local_receipt_uri && !incoming.receipt_url
+              ? { local_receipt_uri: existing.local_receipt_uri }
+              : {}),
+            _pending: false,
+          };
           await db.runAsync(
             `INSERT INTO records (entity, id, payload, updated_at, deleted_at)
              VALUES (?, ?, ?, ?, ?)
@@ -196,6 +211,47 @@ export const nativeDb: LocalDatabase = {
     const db = await getDb();
     const row = await db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) as cnt FROM sync_outbox');
     return row?.cnt ?? 0;
+  },
+
+  async getFailedCount(): Promise<number> {
+    const db = await getDb();
+    const [m, u] = await Promise.all([
+      db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) as cnt FROM sync_outbox WHERE attempts >= ?', [MAX_ATTEMPTS]),
+      db.getFirstAsync<{ cnt: number }>('SELECT COUNT(*) as cnt FROM pending_uploads WHERE attempts >= ?', [MAX_ATTEMPTS]),
+    ]);
+    return (m?.cnt ?? 0) + (u?.cnt ?? 0);
+  },
+
+  async getFailedItems(): Promise<Array<{ id: string; entity: string; error: string }>> {
+    const db = await getDb();
+    const [muts, ups] = await Promise.all([
+      db.getAllAsync<{ idempotency_key: string; entity: string; last_error: string | null }>(
+        'SELECT idempotency_key, entity, last_error FROM sync_outbox WHERE attempts >= ?',
+        [MAX_ATTEMPTS],
+      ),
+      db.getAllAsync<{ id: string; entity: string }>(
+        'SELECT id, entity FROM pending_uploads WHERE attempts >= ?',
+        [MAX_ATTEMPTS],
+      ),
+    ]);
+    return [
+      ...muts.map((m) => ({
+        id: m.idempotency_key,
+        entity: m.entity,
+        error: m.last_error || 'Failed after multiple retries.',
+      })),
+      ...ups.map((u) => ({
+        id: u.id,
+        entity: `${u.entity} image`,
+        error: 'Image upload failed after multiple retries.',
+      })),
+    ];
+  },
+
+  async retryFailed(): Promise<void> {
+    const db = await getDb();
+    await db.runAsync('UPDATE sync_outbox SET attempts = 0, next_retry_at = 0, last_error = NULL');
+    await db.runAsync('UPDATE pending_uploads SET attempts = 0, next_retry_at = 0');
   },
 
   async markMutationDone(idempotencyKey: string): Promise<void> {

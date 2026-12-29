@@ -5,6 +5,7 @@ import { subscribeReconnect } from './reconnect';
 
 interface SyncContextValue extends SyncSnapshot {
   triggerSync: () => Promise<void>;
+  retryFailed: () => Promise<void>;
   notifyLocalChange: () => void;
 }
 
@@ -15,6 +16,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<SyncSnapshot>({
     status: 'idle',
     pendingCount: 0,
+    failedCount: 0,
     lastSyncedAt: null,
     lastError: null,
     dataVersion: 0,
@@ -24,6 +26,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
 
   const triggerSync = useCallback(async () => {
     await syncManager.syncNow(token);
+  }, [token]);
+
+  const retryFailed = useCallback(async () => {
+    await syncManager.retryFailed(token);
   }, [token]);
 
   const notifyLocalChange = useCallback(() => {
@@ -48,7 +54,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   return (
-    <SyncContext.Provider value={{ ...snapshot, triggerSync, notifyLocalChange }}>
+    <SyncContext.Provider value={{ ...snapshot, triggerSync, retryFailed, notifyLocalChange }}>
       {children}
     </SyncContext.Provider>
   );

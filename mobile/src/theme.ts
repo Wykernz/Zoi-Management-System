@@ -1,4 +1,29 @@
 import { Platform, type ViewStyle } from 'react-native';
+export { todayManilaDate as todayIsoDate, nowIso, formatManilaDate, formatManilaDateTime } from './utils/datetime';
+
+export const spacing = {
+  xs: 4,
+  sm: 8,
+  md: 12,
+  lg: 16,
+  xl: 22,
+  xxl: 28,
+} as const;
+
+export const radii = {
+  sm: 10,
+  md: 16,
+  lg: 24,
+  xl: 30,
+  pill: 999,
+} as const;
+
+export const motion = {
+  fast: 280,
+  normal: 340,
+  slow: 400,
+  spring: { damping: 18, stiffness: 180, mass: 0.9 },
+} as const;
 
 export const theme = {
   // iOS 26 Liquid Glass monochrome + system blue accents
@@ -150,16 +175,4 @@ export function formatMoney(amount: number | string | null | undefined): string 
       maximumFractionDigits: 2,
     })
   );
-}
-
-export function todayIsoDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  const d = String(now.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
-
-export function nowIso(): string {
-  return new Date().toISOString();
 }

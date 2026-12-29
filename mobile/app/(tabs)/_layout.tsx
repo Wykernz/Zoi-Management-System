@@ -1,9 +1,13 @@
 import React from 'react';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { glassDock, theme } from '@/theme';
 
 export default function TabsLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomOffset = Math.max(10, insets.bottom);
+
   return (
     <Tabs
       screenOptions={{
@@ -15,7 +19,7 @@ export default function TabsLayout() {
           position: 'absolute',
           left: 12,
           right: 12,
-          bottom: 12,
+          bottom: bottomOffset,
           height: 64,
           paddingBottom: 8,
           paddingTop: 8,

@@ -52,7 +52,7 @@ class CrudAndDashboardApiTest extends TestCase
             ],
         ])->assertCreated();
 
-        $variantId = $productRes->json('variants.0.id');
+        $variantId = $productRes->json('data.variants.0.id');
 
         // Order
         $orderRes = $this->postJson('/api/orders', [
@@ -154,7 +154,7 @@ class CrudAndDashboardApiTest extends TestCase
             ],
         ])->assertCreated();
 
-        $variantId = $productRes->json('variants.0.id');
+        $variantId = $productRes->json('data.variants.0.id');
 
         $this->postJson('/api/orders', [
             'customer_id' => $customerId,
@@ -164,5 +164,62 @@ class CrudAndDashboardApiTest extends TestCase
                 ['product_variant_id' => $variantId, 'quantity' => 1],
             ],
         ])->assertCreated()->assertJsonPath('recipient_phone', null);
+    }
+
+    public function test_product_category_and_cost_price_crud_filter_and_sync(): void
+    {
+        $cakeRes = $this->postJson('/api/products', [
+            'name' => 'Sans Rival',
+            'category' => 'Cakes',
+            'cost_price' => 450.00,
+            'description' => 'Cashew meringue buttercream cake',
+            'variants' => [
+                ['name' => 'Whole 8-inch', 'price' => 1350.00],
+            ],
+        ])->assertCreated();
+
+        $cakeId = $cakeRes->json('data.id');
+        $this->assertEquals('Cakes', $cakeRes->json('data.category'));
+        $this->assertEquals('450.00', $cakeRes->json('data.cost_price'));
+
+        $this->postJson('/api/products', [
+            'name' => 'Garlic Pasta Tray',
+            'category' => 'Pasta Trays',
+            'cost_price' => 300.00,
+            'variants' => [
+                ['name' => 'Party Tray', 'price' => 950.00],
+            ],
+        ])->assertCreated();
+
+        $filtered = $this->getJson('/api/products?category=Cakes')->assertOk();
+        $this->assertCount(1, $filtered->json('data'));
+        $this->assertEquals($cakeId, $filtered->json('data.0.id'));
+
+        $syncId = (string) Str::uuid();
+        $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => (string) Str::uuid(),
+                    'entity' => 'products',
+                    'action' => 'create',
+                    'id' => $syncId,
+                    'updated_at' => now()->toIso8601ZuluString(),
+                    'data' => [
+                        'id' => $syncId,
+                        'name' => 'Chocolate Crinkles',
+                        'category' => 'Cookies',
+                        'cost_price' => 120.50,
+                        'is_available' => true,
+                        'is_archived' => false,
+                    ],
+                ],
+            ],
+        ])->assertOk()->assertJsonPath('results.0.status', 'accepted');
+
+        $this->assertDatabaseHas('products', [
+            'id' => $syncId,
+            'category' => 'Cookies',
+            'cost_price' => 120.50,
+        ]);
     }
 }

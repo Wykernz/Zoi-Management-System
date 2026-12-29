@@ -3,6 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\StoreProductRequest;
+use App\Http\Requests\UpdateProductRequest;
+use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,42 +17,41 @@ class ProductController extends Controller
     public function index(Request $request): JsonResponse
     {
         $search = trim((string) $request->string('search'));
+        $category = trim((string) $request->string('category'));
 
         $products = Product::with('variants')
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($sub) use ($search) {
                     $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%");
+                        ->orWhere('description', 'like', "%{$search}%")
+                        ->orWhere('category', 'like', "%{$search}%");
                 });
+            })
+            ->when($category !== '' && strtolower($category) !== 'all', function ($q) use ($category) {
+                $q->where('category', $category);
             })
             ->orderBy('name')
             ->paginate(50);
 
-        return response()->json($products);
+        return ProductResource::collection($products)->response();
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(StoreProductRequest $request): JsonResponse
     {
-        $data = $request->validate([
-            'id' => ['nullable', 'uuid'],
-            'name' => ['required', 'string', 'max:150'],
-            'description' => ['nullable', 'string', 'max:1000'],
-            'image_url' => ['nullable', 'url:http,https', 'max:1000'],
-            'is_available' => ['nullable', 'boolean'],
-            'variants' => ['required', 'array', 'min:1'],
-            'variants.*.id' => ['nullable', 'uuid'],
-            'variants.*.name' => ['required', 'string', 'max:100'],
-            'variants.*.price' => ['required', 'numeric', 'min:0'],
-            'variants.*.is_available' => ['nullable', 'boolean'],
-            'variants.*.sort_order' => ['nullable', 'integer', 'min:0'],
-        ]);
+        $data = $request->validated();
 
         $product = DB::transaction(function () use ($data) {
             $product = Product::create([
                 'id' => $data['id'] ?? (string) Str::uuid(),
                 'name' => $data['name'],
                 'slug' => $this->uniqueSlug($data['name']),
+                'category' => isset($data['category']) && trim((string) $data['category']) !== ''
+                    ? trim((string) $data['category'])
+                    : null,
                 'description' => $data['description'] ?? null,
+                'cost_price' => isset($data['cost_price']) && $data['cost_price'] !== ''
+                    ? round((float) $data['cost_price'], 2)
+                    : null,
                 'image_url' => $data['image_url'] ?? null,
                 'is_available' => $data['is_available'] ?? true,
                 'is_archived' => false,
@@ -68,29 +70,17 @@ class ProductController extends Controller
             return $product->load('variants');
         });
 
-        return response()->json($product, 201);
+        return (new ProductResource($product))->response()->setStatusCode(201);
     }
 
     public function show(Product $product): JsonResponse
     {
-        return response()->json($product->load('variants'));
+        return (new ProductResource($product->load('variants')))->response();
     }
 
-    public function update(Request $request, Product $product): JsonResponse
+    public function update(UpdateProductRequest $request, Product $product): JsonResponse
     {
-        $data = $request->validate([
-            'name' => ['sometimes', 'required', 'string', 'max:150'],
-            'description' => ['nullable', 'string', 'max:1000'],
-            'image_url' => ['nullable', 'url:http,https', 'max:1000'],
-            'is_available' => ['nullable', 'boolean'],
-            'is_archived' => ['nullable', 'boolean'],
-            'variants' => ['nullable', 'array', 'min:1'],
-            'variants.*.id' => ['nullable', 'uuid'],
-            'variants.*.name' => ['required_with:variants', 'string', 'max:100'],
-            'variants.*.price' => ['required_with:variants', 'numeric', 'min:0'],
-            'variants.*.is_available' => ['nullable', 'boolean'],
-            'variants.*.sort_order' => ['nullable', 'integer', 'min:0'],
-        ]);
+        $data = $request->validated();
 
         DB::transaction(function () use ($data, $product) {
             $product->update([
@@ -98,7 +88,13 @@ class ProductController extends Controller
                 'slug' => isset($data['name']) && $data['name'] !== $product->name
                     ? $this->uniqueSlug($data['name'], $product->id)
                     : $product->slug,
+                'category' => array_key_exists('category', $data)
+                    ? (trim((string) ($data['category'] ?? '')) !== '' ? trim((string) $data['category']) : null)
+                    : $product->category,
                 'description' => array_key_exists('description', $data) ? $data['description'] : $product->description,
+                'cost_price' => array_key_exists('cost_price', $data)
+                    ? ($data['cost_price'] !== null && $data['cost_price'] !== '' ? round((float) $data['cost_price'], 2) : null)
+                    : $product->cost_price,
                 'image_url' => array_key_exists('image_url', $data) ? $data['image_url'] : $product->image_url,
                 'is_available' => $data['is_available'] ?? $product->is_available,
                 'is_archived' => $data['is_archived'] ?? $product->is_archived,
@@ -132,7 +128,7 @@ class ProductController extends Controller
             }
         });
 
-        return response()->json($product->fresh('variants'));
+        return (new ProductResource($product->fresh('variants')))->response();
     }
 
     public function destroy(Product $product): JsonResponse

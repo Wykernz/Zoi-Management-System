@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { useAuth } from '@/auth/AuthContext';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
+import { AppButton } from '@/components/AppButton';
 import { glassCardDark, glassInput, glassModal, theme } from '@/theme';
 
 export default function LoginScreen() {
@@ -79,17 +80,14 @@ export default function LoginScreen() {
             onSubmitEditing={handleLogin}
           />
 
-          <Pressable
-            onPress={handleLogin}
-            disabled={busy}
-            style={({ pressed }) => [styles.button, pressed && { opacity: 0.88 }]}
-          >
-            {busy ? (
-              <ActivityIndicator color="#FFFFFF" />
-            ) : (
-              <Text style={styles.buttonText}>Sign In</Text>
-            )}
-          </Pressable>
+          <View style={{ marginTop: 20 }}>
+            <AppButton
+              label="Sign In"
+              onPress={handleLogin}
+              loading={busy}
+              fullWidth
+            />
+          </View>
 
           <Text style={styles.hint}>
             Works offline in Airplane Mode once signed in and syncs automatically when back online.

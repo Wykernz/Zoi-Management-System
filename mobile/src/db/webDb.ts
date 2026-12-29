@@ -87,8 +87,22 @@ export const webDb: LocalDatabase = {
     for (const entity of entities) {
       const records = changes[entity];
       if (!records || records.length === 0) continue;
-      const cleaned = records.map((r) => ({ ...r, _pending: false }));
-      await tableFor(db, entity).bulkPut(cleaned);
+      const merged: BaseRecord[] = [];
+      for (const r of records) {
+        const existing = (await tableFor(db, entity).get(r.id)) as Record<string, any> | undefined;
+        const incoming = r as Record<string, any>;
+        merged.push({
+          ...r,
+          ...(existing?.local_image_uri && !incoming.image_url
+            ? { local_image_uri: existing.local_image_uri }
+            : {}),
+          ...(existing?.local_receipt_uri && !incoming.receipt_url
+            ? { local_receipt_uri: existing.local_receipt_uri }
+            : {}),
+          _pending: false,
+        } as BaseRecord);
+      }
+      await tableFor(db, entity).bulkPut(merged);
     }
   },
 
@@ -110,6 +124,49 @@ export const webDb: LocalDatabase = {
 
   async getPendingMutationCount(): Promise<number> {
     return getDb().sync_outbox.count();
+  },
+
+  async getFailedCount(): Promise<number> {
+    const db = getDb();
+    const [muts, ups] = await Promise.all([
+      db.sync_outbox.filter((m) => m.attempts >= MAX_ATTEMPTS).count(),
+      db.pending_uploads.filter((u) => u.attempts >= MAX_ATTEMPTS).count(),
+    ]);
+    return muts + ups;
+  },
+
+  async getFailedItems(): Promise<Array<{ id: string; entity: string; error: string }>> {
+    const db = getDb();
+    const [muts, ups] = await Promise.all([
+      db.sync_outbox.filter((m) => m.attempts >= MAX_ATTEMPTS).toArray(),
+      db.pending_uploads.filter((u) => u.attempts >= MAX_ATTEMPTS).toArray(),
+    ]);
+    return [
+      ...muts.map((m) => ({
+        id: m.idempotency_key,
+        entity: m.entity,
+        error: m.last_error || 'Failed after multiple retries.',
+      })),
+      ...ups.map((u) => ({
+        id: u.id,
+        entity: `${u.entity} image`,
+        error: 'Image upload failed after multiple retries.',
+      })),
+    ];
+  },
+
+  async retryFailed(): Promise<void> {
+    const db = getDb();
+    const [muts, ups] = await Promise.all([
+      db.sync_outbox.filter((m) => m.attempts > 0 || m.next_retry_at > 0).toArray(),
+      db.pending_uploads.filter((u) => u.attempts > 0 || u.next_retry_at > 0).toArray(),
+    ]);
+    for (const m of muts) {
+      await db.sync_outbox.put({ ...m, attempts: 0, next_retry_at: 0, last_error: null });
+    }
+    for (const u of ups) {
+      await db.pending_uploads.put({ ...u, attempts: 0, next_retry_at: 0 });
+    }
   },
 
   async markMutationDone(idempotencyKey: string): Promise<void> {
