@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -32,7 +33,20 @@ export function SyncStatusBar() {
     retryFailed,
   } = useSync();
   const [open, setOpen] = useState(false);
+  const [swReady, setSwReady] = useState<boolean | null>(null);
   const [failedItems, setFailedItems] = useState<Array<{ id: string; entity: string; error: string }>>([]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const update = () => setSwReady(Boolean(navigator.serviceWorker.controller));
+    update();
+    navigator.serviceWorker.addEventListener('controllerchange', update);
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', update);
+    };
+  }, []);
 
   useEffect(() => {
     if (open) {
@@ -158,6 +172,13 @@ export function SyncStatusBar() {
             <Text style={styles.meta}>
               Last synced (Asia/Manila): {formatManilaDateTime(lastSyncedAt)}
             </Text>
+            {swReady !== null ? (
+              <Text style={[styles.meta, { color: swReady ? theme.success : theme.warning, fontWeight: '600' }]}>
+                {swReady
+                  ? 'Offline Cache: Ready (works without Wi-Fi)'
+                  : 'Offline Cache: Preparing… keep Wi-Fi on for 5s'}
+              </Text>
+            ) : null}
 
             {lastError && isCloudConnected ? (
               <View style={styles.errorBox}>

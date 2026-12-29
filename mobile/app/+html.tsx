@@ -46,13 +46,17 @@ export default function Root({ children }: { children: React.ReactNode }) {
           }}
         />
 
-        {/* Register Workbox Service Worker for Offline Launch */}
+        {/* Register Workbox Service Worker for Offline iOS Safari Launch */}
         <script
           dangerouslySetInnerHTML={{
             __html: `
               if ('serviceWorker' in navigator) {
                 window.addEventListener('load', function () {
-                  navigator.serviceWorker.register('/sw.js').catch(function () {});
+                  navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' })
+                    .then(function (reg) {
+                      reg.update().catch(function () {});
+                    })
+                    .catch(function () {});
                 });
               }
             `,
