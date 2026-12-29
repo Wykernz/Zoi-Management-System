@@ -55,7 +55,8 @@ export default function ProductsScreen() {
   const [name, setName] = useState('');
   const [category, setCategory] = useState<string>('');
   const [description, setDescription] = useState('');
-  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [existingImageUrl, setExistingImageUrl] = useState<string | null>(null);
+  const [existingLocalUri, setExistingLocalUri] = useState<string | null>(null);
   const [pickedUri, setPickedUri] = useState<string | null>(null);
   const [pickedMime, setPickedMime] = useState('image/jpeg');
   const [pickedBlob, setPickedBlob] = useState<Blob | null>(null);
@@ -117,7 +118,8 @@ export default function ProductsScreen() {
     setName('');
     setCategory('');
     setDescription('');
-    setImageUrlInput('');
+    setExistingImageUrl(null);
+    setExistingLocalUri(null);
     setPickedUri(null);
     setPickedBlob(null);
     setPickedMime('image/jpeg');
@@ -131,7 +133,8 @@ export default function ProductsScreen() {
     setName(p.name);
     setCategory(p.category ?? '');
     setDescription(p.description ?? '');
-    setImageUrlInput(p.image_url ?? '');
+    setExistingImageUrl(p.image_url ?? null);
+    setExistingLocalUri(p.local_image_uri ?? null);
     setPickedUri(null);
     setPickedBlob(null);
     setVariants(
@@ -179,8 +182,8 @@ export default function ProductsScreen() {
         category: category.trim() || null,
         description: description.trim() || null,
         cost_price: null,
-        image_url: imageUrlInput.trim() || null,
-        local_image_uri: pickedUri ?? editingProduct?.local_image_uri ?? null,
+        image_url: existingImageUrl,
+        local_image_uri: pickedUri ?? existingLocalUri,
         is_available: editingProduct?.is_available ?? true,
         is_archived: editingProduct?.is_archived ?? false,
         created_at: editingProduct?.created_at ?? ts,
@@ -303,7 +306,7 @@ export default function ProductsScreen() {
     }
   };
 
-  const previewUri = pickedUri || imageUrlInput.trim() || editingProduct?.local_image_uri || null;
+  const previewUri = pickedUri || existingLocalUri || existingImageUrl || null;
 
   const renderProductCard = useCallback(
     ({ item: p }: { item: ProductWithVariants }) => {
@@ -593,7 +596,8 @@ export default function ProductsScreen() {
                       onPress={() => {
                         setPickedUri(null);
                         setPickedBlob(null);
-                        setImageUrlInput('');
+                        setExistingImageUrl(null);
+                        setExistingLocalUri(null);
                       }}
                       style={styles.clearPhotoBtn}
                       accessibilityLabel="Remove image"
@@ -623,14 +627,6 @@ export default function ProductsScreen() {
                     />
                   </View>
                 </View>
-
-                <TextInput
-                  value={imageUrlInput}
-                  onChangeText={setImageUrlInput}
-                  placeholder="Or paste image URL (optional)"
-                  placeholderTextColor={theme.muted}
-                  style={styles.input}
-                />
 
                 <Text style={styles.sectionLbl}>Sizes / Variants &amp; Selling Price (₱)</Text>
                 {variants.map((v, idx) => (
