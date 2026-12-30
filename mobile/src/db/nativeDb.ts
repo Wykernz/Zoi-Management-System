@@ -281,6 +281,10 @@ export const nativeDb: LocalDatabase = {
     // in-flight guard lives inside SyncManager while failed/pending state tracks retries via attempts.
   },
 
+  async resetMutationsPending(_keys: string[]): Promise<void> {
+    // Safe no-op on SQLite schema v1 (attempts/next_retry_at govern pending retry eligibility).
+  },
+
   async applyPushResults(results: PushResultItem[]): Promise<void> {
     if (results.length === 0) return;
     const db = await getDb();

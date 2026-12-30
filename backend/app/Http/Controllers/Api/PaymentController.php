@@ -106,15 +106,21 @@ class PaymentController extends Controller
 
     private function recalculateOrder(Order $order): void
     {
-        $collected = (float) $order->payments()
+        $totals = DB::table('payments')
+            ->where('order_id', $order->id)
             ->where('status', PaymentRecordStatus::Posted->value)
-            ->whereIn('payment_type', [PaymentType::DownPayment->value, PaymentType::Payment->value])
-            ->sum('amount');
+            ->whereNull('deleted_at')
+            ->selectRaw(
+                "
+                COALESCE(SUM(CASE WHEN payment_type IN (?, ?) THEN amount ELSE 0 END), 0) AS collected,
+                COALESCE(SUM(CASE WHEN payment_type = ? THEN amount ELSE 0 END), 0) AS refunded
+                ",
+                [PaymentType::DownPayment->value, PaymentType::Payment->value, PaymentType::Refund->value]
+            )
+            ->first();
 
-        $refunded = (float) $order->payments()
-            ->where('status', PaymentRecordStatus::Posted->value)
-            ->where('payment_type', PaymentType::Refund->value)
-            ->sum('amount');
+        $collected = (float) ($totals->collected ?? 0);
+        $refunded = (float) ($totals->refunded ?? 0);
 
         $netPaid = max(0.0, round($collected - $refunded, 2));
         $totalDue = round((float) $order->total_amount, 2);

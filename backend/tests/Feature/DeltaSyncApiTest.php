@@ -498,4 +498,68 @@ class DeltaSyncApiTest extends TestCase
         $this->assertContains('delivered', $deliveryKeys);
         $this->assertCount(6, $deliveryKeys);
     }
+
+    public function test_sync_push_of_existing_fulfillment_step_key_with_new_uuid_merges_without_23505(): void
+    {
+        $customer = Customer::create([
+            'id' => (string) Str::uuid(),
+            'name' => 'Merge Step Customer',
+        ]);
+
+        $order = \App\Models\Order::create([
+            'id' => (string) Str::uuid(),
+            'order_reference' => 'Order Merge Step',
+            'customer_id' => $customer->id,
+            'fulfillment_type' => 'delivery',
+            'requested_date' => now()->toDateString(),
+            'status' => 'pending',
+            'payment_status' => 'unpaid',
+            'fulfillment_status' => 'pending',
+            'subtotal_amount' => 450,
+            'total_amount' => 450,
+            'amount_paid' => 0,
+        ]);
+
+        $serverStepId = (string) Str::uuid();
+        $clientStepId = (string) Str::uuid();
+        $t1 = now()->subMinutes(5)->toIso8601ZuluString();
+        $t2 = now()->toIso8601ZuluString();
+
+        // Existing server row with serverStepId
+        \App\Models\OrderFulfillmentStep::create([
+            'id' => $serverStepId,
+            'order_id' => $order->id,
+            'step_key' => 'order_verified',
+            'label' => 'Order verified',
+            'sort_order' => 1,
+            'is_completed' => false,
+            'updated_at' => $t1,
+        ]);
+
+        // Offline client pushes a newer update for the same (order_id, step_key) with a different UUID
+        $res = $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => 'step-merge-new-uuid',
+                    'entity' => 'order_fulfillment_steps',
+                    'action' => 'create',
+                    'id' => $clientStepId,
+                    'updated_at' => $t2,
+                    'data' => [
+                        'order_id' => $order->id,
+                        'step_key' => 'order_verified',
+                        'label' => 'Order verified',
+                        'sort_order' => 1,
+                        'is_completed' => true,
+                        'completed_at' => $t2,
+                    ],
+                ],
+            ],
+        ]);
+
+        $res->assertOk();
+        $res->assertJsonPath('results.0.status', 'accepted');
+        $this->assertSame(1, \App\Models\OrderFulfillmentStep::where('order_id', $order->id)->where('step_key', 'order_verified')->count());
+        $this->assertTrue((bool) \App\Models\OrderFulfillmentStep::find($serverStepId)->is_completed);
+    }
 }

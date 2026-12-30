@@ -547,6 +547,19 @@ class SyncService
         /** @var Model|null $existing */
         $existing = $recordCache[$entity][$recordId] ?? null;
 
+        // Avoid 23505 on unique (order_id, step_key) if client and server generated different UUIDs
+        if (
+            $entity === 'order_fulfillment_steps'
+            && ! $existing
+            && ! empty($data['order_id'])
+            && ! empty($data['step_key'])
+        ) {
+            $existing = OrderFulfillmentStep::withTrashed()
+                ->where('order_id', (string) $data['order_id'])
+                ->where('step_key', (string) $data['step_key'])
+                ->first();
+        }
+
         // Last-Write-Wins conflict check: if server has a newer update, server wins
         $serverUpdatedAt = $existing?->updated_at ? $existing->updated_at->copy()->utc() : null;
         if ($existing && $serverUpdatedAt && $serverUpdatedAt->greaterThan($clientUpdatedAt)) {
@@ -582,7 +595,7 @@ class SyncService
 
         $fillable = (new $modelClass)->getFillable();
         $payload = array_intersect_key($data, array_flip($fillable));
-        $payload['id'] = $recordId;
+        $payload['id'] = $existing ? (string) $existing->getKey() : $recordId;
 
         if ($entity === 'products' && empty($payload['slug'])) {
             $payload['slug'] = Str::slug((string) ($payload['name'] ?? 'product')).'-'.substr($recordId, 0, 8);

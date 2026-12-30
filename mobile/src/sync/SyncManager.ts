@@ -141,6 +141,8 @@ export class SyncManager {
       }
     }, 4000);
 
+    let inFlightKeys: string[] = [];
+
     try {
       // 1. Push queued JSON outbox mutations in strict parent-before-child batches (idempotent + LWW)
       const pendingMutations = (await localDb.getPendingMutations()).sort((a, b) => {
@@ -150,7 +152,8 @@ export class SyncManager {
       });
       for (let i = 0; i < pendingMutations.length; i += PUSH_BATCH_SIZE) {
         const batch = pendingMutations.slice(i, i + PUSH_BATCH_SIZE);
-        await localDb.markMutationsSyncing(batch.map((m) => m.idempotency_key));
+        inFlightKeys = batch.map((m) => m.idempotency_key);
+        await localDb.markMutationsSyncing(inFlightKeys);
         const pushRes = await apiClient.syncPush(
           token,
           batch.map((m) => ({
@@ -164,6 +167,7 @@ export class SyncManager {
         );
 
         await localDb.applyPushResults(pushRes.results);
+        inFlightKeys = [];
       }
 
       // 2. Pull server delta changes since last cursor (1 single Postgres round-trip)
@@ -200,6 +204,9 @@ export class SyncManager {
         this.drainMediaUploads(token).catch(() => {});
       }
     } catch (err: any) {
+      if (inFlightKeys.length > 0) {
+        await localDb.resetMutationsPending(inFlightKeys).catch(() => {});
+      }
       const isNetwork =
         err?.name === 'AbortError' ||
         err?.message?.includes('Network') ||

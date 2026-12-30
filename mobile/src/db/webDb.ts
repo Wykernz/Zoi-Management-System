@@ -201,6 +201,18 @@ export const webDb: LocalDatabase = {
     }
   },
 
+  async resetMutationsPending(keys: string[]): Promise<void> {
+    if (keys.length === 0) return;
+    const db = getDb();
+    const existing = await db.sync_outbox.bulkGet(keys);
+    const updates = existing
+      .filter((m): m is OutboxMutation => Boolean(m) && m!.status === 'syncing')
+      .map((m) => ({ ...m, status: 'pending' as const }));
+    if (updates.length > 0) {
+      await db.sync_outbox.bulkPut(updates);
+    }
+  },
+
   async applyPushResults(results: PushResultItem[]): Promise<void> {
     if (results.length === 0) return;
     const db = getDb();
