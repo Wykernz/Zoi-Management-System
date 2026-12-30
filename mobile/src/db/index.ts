@@ -29,19 +29,18 @@ export const ACTIVE_FULFILLMENT_KEYS = new Set([
 ]);
 
 export function fulfillmentStepLabel(stepKey: string, fallback: string): string {
-  if (stepKey === 'payment_verified') return 'Payment';
-  if (stepKey === 'delivered') return 'Delivered';
-  if (stepKey === 'picked_up') return 'Picked Up';
+  if (stepKey === 'payment_verified') return 'Paid';
+  if (stepKey === 'delivered' || stepKey === 'picked_up') return 'Delivered';
   return fallback;
 }
 
 export function buildChecklistSteps(orderId: string, type: FulfillmentType): OrderFulfillmentStep[] {
   const ts = nowIso();
   const defs = [
-    { step_key: 'payment_verified', label: 'Payment', sort_order: 1 },
+    { step_key: 'payment_verified', label: 'Paid', sort_order: 1 },
     type === 'delivery'
       ? { step_key: 'delivered', label: 'Delivered', sort_order: 2 }
-      : { step_key: 'picked_up', label: 'Picked Up', sort_order: 2 },
+      : { step_key: 'picked_up', label: 'Delivered', sort_order: 2 },
   ];
 
   return defs.map((def) => ({

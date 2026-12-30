@@ -1542,7 +1542,7 @@ export default function OrdersScreen() {
         <ConfirmDialog
           visible={Boolean(doneConfirmOrder)}
           title="Done Order?"
-          message={`Mark ${getOrderLabel(doneConfirmOrder)} (${customerMap.get(doneConfirmOrder?.customer_id ?? '') ?? 'Customer'}) as paid, ${doneConfirmOrder?.fulfillment_type === 'pickup' ? 'picked up' : 'delivered'}, and done?`}
+          message={`Mark ${getOrderLabel(doneConfirmOrder)} (${customerMap.get(doneConfirmOrder?.customer_id ?? '') ?? 'Customer'}) as Paid, Delivered, and Done?`}
           confirmLabel="Yes, Done"
           onConfirm={() => {
             if (doneConfirmOrder) {

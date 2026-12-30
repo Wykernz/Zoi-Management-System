@@ -25,10 +25,10 @@ class OrderFulfillmentChecklistService
     public function definitionsFor(FulfillmentType $type): array
     {
         return [
-            ['step_key' => 'payment_verified', 'label' => 'Payment', 'sort_order' => 1],
+            ['step_key' => 'payment_verified', 'label' => 'Paid', 'sort_order' => 1],
             $type === FulfillmentType::Delivery
                 ? ['step_key' => 'delivered', 'label' => 'Delivered', 'sort_order' => 2]
-                : ['step_key' => 'picked_up', 'label' => 'Picked Up', 'sort_order' => 2],
+                : ['step_key' => 'picked_up', 'label' => 'Delivered', 'sort_order' => 2],
         ];
     }
 
