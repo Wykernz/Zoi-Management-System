@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   FlatList,
   Image,
@@ -40,6 +40,40 @@ import {
 import type { Expense } from '@/types/models';
 
 const CATEGORIES = ['ingredients', 'packaging', 'utilities', 'delivery', 'other'];
+
+const ExpenseRow = React.memo(function ExpenseRow({
+  expense: e,
+  onDelete,
+}: {
+  expense: Expense;
+  onDelete: (e: Expense) => void;
+}) {
+  const imgSrc = e.local_receipt_uri || e.receipt_url;
+  return (
+    <View style={styles.card}>
+      {imgSrc ? <Image source={{ uri: imgSrc }} style={styles.thumb} /> : null}
+      <View style={{ flex: 1 }}>
+        <View style={styles.rowGap}>
+          <Text style={styles.name}>{e.description}</Text>
+          {e._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
+        </View>
+        <Text style={styles.meta}>
+          {e.category.toUpperCase()} · {formatManilaDate(e.expense_date)}
+        </Text>
+      </View>
+      <View style={styles.rightCol}>
+        <Text style={styles.amount}>{formatMoney(e.amount)}</Text>
+        <AppButton
+          icon="trash-outline"
+          variant="icon"
+          iconColor={theme.danger}
+          onPress={() => onDelete(e)}
+          accessibilityLabel={`Delete ${e.description}`}
+        />
+      </View>
+    </View>
+  );
+});
 
 export default function ExpensesScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
@@ -161,10 +195,19 @@ export default function ExpensesScreen() {
     notifyLocalChange();
   };
 
-  const monthPrefix = todayIsoDate().slice(0, 7);
-  const monthTotal = expenses
-    .filter((e) => (e.expense_date ?? '').slice(0, 7) === monthPrefix)
-    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const monthTotal = useMemo(() => {
+    const monthPrefix = todayIsoDate().slice(0, 7);
+    return expenses
+      .filter((e) => (e.expense_date ?? '').slice(0, 7) === monthPrefix)
+      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  }, [expenses]);
+
+  const renderExpense = useCallback(
+    ({ item: e }: { item: Expense }) => (
+      <ExpenseRow expense={e} onDelete={setDeleteTarget} />
+    ),
+    [],
+  );
 
   return (
     <LiquidBackdrop>
@@ -206,33 +249,7 @@ export default function ExpensesScreen() {
               <Text style={styles.empty}>No expenses logged yet. Tap + Add to record one offline.</Text>
             )
           }
-          renderItem={({ item: e }) => {
-            const imgSrc = e.local_receipt_uri || e.receipt_url;
-            return (
-              <View style={styles.card}>
-                {imgSrc ? <Image source={{ uri: imgSrc }} style={styles.thumb} /> : null}
-                <View style={{ flex: 1 }}>
-                  <View style={styles.rowGap}>
-                    <Text style={styles.name}>{e.description}</Text>
-                    {e._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
-                  </View>
-                  <Text style={styles.meta}>
-                    {e.category.toUpperCase()} · {formatManilaDate(e.expense_date)}
-                  </Text>
-                </View>
-                <View style={styles.rightCol}>
-                  <Text style={styles.amount}>{formatMoney(e.amount)}</Text>
-                  <AppButton
-                    icon="trash-outline"
-                    variant="icon"
-                    iconColor={theme.danger}
-                    onPress={() => setDeleteTarget(e)}
-                    accessibilityLabel={`Delete ${e.description}`}
-                  />
-                </View>
-              </View>
-            );
-          }}
+          renderItem={renderExpense}
         />
 
         <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>

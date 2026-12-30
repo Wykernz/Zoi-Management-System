@@ -29,7 +29,11 @@ class OrderController extends Controller
         $status = (string) $request->string('status');
         $type = (string) $request->string('fulfillment_type');
 
-        $orders = Order::with(['customer', 'items', 'fulfillmentSteps'])
+        $orders = Order::with([
+            'customer:id,name,phone',
+            'items:id,order_id,product_name_snapshot,variant_name_snapshot,unit_price,quantity,line_total',
+            'fulfillmentSteps:id,order_id,step_key,label,sort_order,is_completed,completed_at',
+        ])
             ->when($search !== '', function ($q) use ($search) {
                 $q->where(function ($sub) use ($search) {
                     $sub->where('order_reference', 'like', "%{$search}%")

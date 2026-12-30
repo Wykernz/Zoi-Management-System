@@ -25,6 +25,52 @@ import { hapticLight } from '@/utils/haptics';
 import { formatMoney, glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { InventoryItem } from '@/types/models';
 
+const InventoryRow = React.memo(function InventoryRow({
+  item,
+  onAdjust,
+  onDelete,
+}: {
+  item: InventoryItem;
+  onAdjust: (item: InventoryItem, delta: number) => void;
+  onDelete: (item: InventoryItem) => void;
+}) {
+  const isLow = Number(item.current_stock) <= Number(item.reorder_level);
+  return (
+    <View style={styles.card}>
+      <View style={styles.topRow}>
+        <View style={{ flex: 1 }}>
+          <View style={styles.rowGap}>
+            <Text style={styles.name}>{item.name}</Text>
+            {isLow ? <Text style={styles.lowBadge}>Low Stock</Text> : null}
+            {item._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
+          </View>
+          <Text style={styles.meta}>
+            Reorder at {item.reorder_level} {item.unit} · {formatMoney(item.unit_cost)}/{item.unit}
+          </Text>
+        </View>
+        <AppButton
+          icon="trash-outline"
+          variant="icon"
+          iconColor={theme.danger}
+          onPress={() => onDelete(item)}
+          accessibilityLabel={`Delete ${item.name}`}
+        />
+      </View>
+
+      <View style={styles.stockRow}>
+        <Text style={[styles.stockVal, isLow && { color: theme.danger }]}>
+          {item.current_stock} {item.unit}
+        </Text>
+        <View style={styles.adjustBtns}>
+          <AppButton label="-1" variant="secondary" compact onPress={() => onAdjust(item, -1)} />
+          <AppButton label="+1" compact onPress={() => onAdjust(item, 1)} />
+          <AppButton label="+5" compact onPress={() => onAdjust(item, 5)} />
+        </View>
+      </View>
+    </View>
+  );
+});
+
 export default function InventoryScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
@@ -84,7 +130,7 @@ export default function InventoryScreen() {
     }
   };
 
-  const adjust = async (item: InventoryItem, delta: number) => {
+  const adjust = useCallback(async (item: InventoryItem, delta: number) => {
     hapticLight();
     const ts = nowIso();
     const next = Math.max(0, Math.round((Number(item.current_stock || 0) + delta) * 1000) / 1000);
@@ -99,7 +145,7 @@ export default function InventoryScreen() {
       data: updated,
     });
     notifyLocalChange();
-  };
+  }, [notifyLocalChange]);
 
   const confirmDelete = async () => {
     if (!deleteTarget) return;
@@ -116,6 +162,13 @@ export default function InventoryScreen() {
     setDeleteTarget(null);
     notifyLocalChange();
   };
+
+  const renderInventoryItem = useCallback(
+    ({ item }: { item: InventoryItem }) => (
+      <InventoryRow item={item} onAdjust={adjust} onDelete={setDeleteTarget} />
+    ),
+    [adjust],
+  );
 
   return (
     <LiquidBackdrop>
@@ -157,43 +210,7 @@ export default function InventoryScreen() {
               <Text style={styles.empty}>No inventory items yet. Tap + Add to track ingredients.</Text>
             )
           }
-          renderItem={({ item }) => {
-            const isLow = Number(item.current_stock) <= Number(item.reorder_level);
-            return (
-              <View style={styles.card}>
-                <View style={styles.topRow}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.rowGap}>
-                      <Text style={styles.name}>{item.name}</Text>
-                      {isLow ? <Text style={styles.lowBadge}>Low Stock</Text> : null}
-                      {item._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
-                    </View>
-                    <Text style={styles.meta}>
-                      Reorder at {item.reorder_level} {item.unit} · {formatMoney(item.unit_cost)}/{item.unit}
-                    </Text>
-                  </View>
-                  <AppButton
-                    icon="trash-outline"
-                    variant="icon"
-                    iconColor={theme.danger}
-                    onPress={() => setDeleteTarget(item)}
-                    accessibilityLabel={`Delete ${item.name}`}
-                  />
-                </View>
-
-                <View style={styles.stockRow}>
-                  <Text style={[styles.stockVal, isLow && { color: theme.danger }]}>
-                    {item.current_stock} {item.unit}
-                  </Text>
-                  <View style={styles.adjustBtns}>
-                    <AppButton label="-1" variant="secondary" compact onPress={() => adjust(item, -1)} />
-                    <AppButton label="+1" compact onPress={() => adjust(item, 1)} />
-                    <AppButton label="+5" compact onPress={() => adjust(item, 5)} />
-                  </View>
-                </View>
-              </View>
-            );
-          }}
+          renderItem={renderInventoryItem}
         />
 
         <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>

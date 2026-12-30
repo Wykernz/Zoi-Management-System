@@ -25,6 +25,34 @@ import { hapticLight } from '@/utils/haptics';
 import { glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { Customer } from '@/types/models';
 
+const CustomerRow = React.memo(function CustomerRow({
+  customer: c,
+  onEdit,
+  onDelete,
+}: {
+  customer: Customer;
+  onEdit: (c: Customer) => void;
+  onDelete: (c: Customer) => void;
+}) {
+  const metaText = [c.phone, c.email].filter(Boolean).join(' · ');
+  return (
+    <View style={styles.card}>
+      <View style={{ flex: 1 }}>
+        <View style={styles.rowGap}>
+          <Text style={styles.name}>{c.name}</Text>
+          {c._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
+        </View>
+        {metaText ? <Text style={styles.meta}>{metaText}</Text> : null}
+        {c.address ? <Text style={styles.addr}>{c.address}</Text> : null}
+      </View>
+      <View style={styles.actions}>
+        <AppButton icon="create-outline" variant="icon" onPress={() => onEdit(c)} accessibilityLabel={`Edit ${c.name}`} />
+        <AppButton icon="trash-outline" variant="icon" iconColor={theme.danger} onPress={() => onDelete(c)} accessibilityLabel={`Delete ${c.name}`} />
+      </View>
+    </View>
+  );
+});
+
 export default function CustomersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
@@ -51,7 +79,7 @@ export default function CustomersScreen() {
     load();
   }, [load, dataVersion]);
 
-  const openCreate = () => {
+  const openCreate = useCallback(() => {
     hapticLight();
     setEditing(null);
     setName('');
@@ -60,9 +88,9 @@ export default function CustomersScreen() {
     setAddress('');
     setNotes('');
     setModalOpen(true);
-  };
+  }, []);
 
-  const openEdit = (c: Customer) => {
+  const openEdit = useCallback((c: Customer) => {
     hapticLight();
     setEditing(c);
     setName(c.name);
@@ -71,7 +99,7 @@ export default function CustomersScreen() {
     setAddress(c.address ?? '');
     setNotes(c.notes ?? '');
     setModalOpen(true);
-  };
+  }, []);
 
   const save = async () => {
     if (!name.trim() || saving) return;
@@ -132,6 +160,13 @@ export default function CustomersScreen() {
     );
   }, [customers, deferredSearch]);
 
+  const renderCustomer = useCallback(
+    ({ item: c }: { item: Customer }) => (
+      <CustomerRow customer={c} onEdit={openEdit} onDelete={setDeleteTarget} />
+    ),
+    [openEdit],
+  );
+
   return (
     <LiquidBackdrop>
       <SafeAreaView style={styles.safe} edges={['top']}>
@@ -174,25 +209,7 @@ export default function CustomersScreen() {
               <Text style={styles.empty}>No customers yet. Tap + Add to register one offline.</Text>
             )
           }
-          renderItem={({ item: c }) => {
-            const metaText = [c.phone, c.email].filter(Boolean).join(' · ');
-            return (
-              <View style={styles.card}>
-                <View style={{ flex: 1 }}>
-                  <View style={styles.rowGap}>
-                    <Text style={styles.name}>{c.name}</Text>
-                    {c._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
-                  </View>
-                  {metaText ? <Text style={styles.meta}>{metaText}</Text> : null}
-                  {c.address ? <Text style={styles.addr}>{c.address}</Text> : null}
-                </View>
-                <View style={styles.actions}>
-                  <AppButton icon="create-outline" variant="icon" onPress={() => openEdit(c)} accessibilityLabel={`Edit ${c.name}`} />
-                  <AppButton icon="trash-outline" variant="icon" iconColor={theme.danger} onPress={() => setDeleteTarget(c)} accessibilityLabel={`Delete ${c.name}`} />
-                </View>
-              </View>
-            );
-          }}
+          renderItem={renderCustomer}
         />
 
         <Modal visible={modalOpen} transparent animationType="slide" onRequestClose={() => setModalOpen(false)}>

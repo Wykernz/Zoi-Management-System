@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { apiClient } from '@/api/client';
 import { localDb } from '@/db';
 import { authStorage } from './storage';
@@ -74,22 +74,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(LOCAL_USER);
   }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        token,
-        user,
-        isCloudConnected: Boolean(token),
-        isLoading,
-        login,
-        disconnectCloud,
-        clearLocalWorkspace,
-        logout: disconnectCloud,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextValue>(
+    () => ({
+      token,
+      user,
+      isCloudConnected: Boolean(token),
+      isLoading,
+      login,
+      disconnectCloud,
+      clearLocalWorkspace,
+      logout: disconnectCloud,
+    }),
+    [token, user, isLoading, login, disconnectCloud, clearLocalWorkspace],
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {
