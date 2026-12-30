@@ -9,10 +9,10 @@ if (!fs.existsSync(indexPath)) {
 
 let html = fs.readFileSync(indexPath, 'utf8');
 
-// Ensure viewport-fit=cover for iPhone notch / Dynamic Island / Home Indicator
+// Ensure viewport-fit=cover and lock zoom/shift for native iPhone app feel
 html = html.replace(
   /<meta name="viewport"[^>]*>/i,
-  '<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no, viewport-fit=cover" />'
+  '<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, minimum-scale=1, user-scalable=no, shrink-to-fit=no, viewport-fit=cover" />'
 );
 
 // Update theme-color
@@ -29,15 +29,39 @@ const pwaHead = `
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <style>
       html, body {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+        overflow: hidden;
+        overscroll-behavior: none;
+        touch-action: manipulation;
+        -webkit-user-select: none;
+        user-select: none;
+        -webkit-touch-callout: none;
         background-color: #050914;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
       }
       #root {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        overscroll-behavior: none;
         background-color: transparent;
       }
-      input, textarea, button { font-family: inherit; }
+      input, textarea {
+        font-family: inherit;
+        -webkit-user-select: text;
+        user-select: text;
+        font-size: 16px;
+      }
+      button { font-family: inherit; }
       * { -webkit-tap-highlight-color: transparent; }
     </style>
     <script>
