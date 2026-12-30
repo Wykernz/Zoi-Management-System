@@ -1,6 +1,6 @@
 import * as SQLite from 'expo-sqlite';
 import * as FileSystem from 'expo-file-system';
-import type { LocalDatabase } from './types';
+import type { LocalDatabase, PushResultItem } from './types';
 import type {
   BaseRecord,
   OutboxMutation,
@@ -274,6 +274,76 @@ export const nativeDb: LocalDatabase = {
     const db = await getDb();
     await db.runAsync('UPDATE sync_outbox SET attempts = 0, next_retry_at = 0, last_error = NULL');
     await db.runAsync('UPDATE pending_uploads SET attempts = 0, next_retry_at = 0');
+  },
+
+  async markMutationsSyncing(_keys: string[]): Promise<void> {
+    // Keep SCHEMA_VERSION = 1 unchanged so existing on-device SQLite orders are never migrated/reset;
+    // in-flight guard lives inside SyncManager while failed/pending state tracks retries via attempts.
+  },
+
+  async applyPushResults(results: PushResultItem[]): Promise<void> {
+    if (results.length === 0) return;
+    const db = await getDb();
+
+    await db.withTransactionAsync(async () => {
+      for (const result of results) {
+        if (
+          result.status === 'accepted' ||
+          result.status === 'duplicate' ||
+          result.status === 'conflict_server_wins'
+        ) {
+          if (result.server_record) {
+            const existingRow = await db.getFirstAsync<{ payload: string }>(
+              'SELECT payload FROM records WHERE entity = ? AND id = ?',
+              [result.entity, result.id],
+            );
+            const existing = existingRow ? (JSON.parse(existingRow.payload) as Record<string, any>) : null;
+            const merged: Record<string, any> = {
+              ...result.server_record,
+              ...(existing?.local_image_uri ? { local_image_uri: existing.local_image_uri } : {}),
+              ...(existing?.local_receipt_uri ? { local_receipt_uri: existing.local_receipt_uri } : {}),
+              _pending: false,
+            };
+            await db.runAsync(
+              `INSERT INTO records (entity, id, payload, updated_at, deleted_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(entity, id) DO UPDATE SET
+                 payload = excluded.payload,
+                 updated_at = excluded.updated_at,
+                 deleted_at = excluded.deleted_at`,
+              [
+                result.entity,
+                merged.id ?? result.id,
+                JSON.stringify(merged),
+                merged.updated_at ?? new Date().toISOString(),
+                merged.deleted_at ?? null,
+              ],
+            );
+          }
+          await db.runAsync('DELETE FROM sync_outbox WHERE idempotency_key = ?', [
+            result.idempotency_key,
+          ]);
+        } else if (result.idempotency_key) {
+          const row = await db.getFirstAsync<{ attempts: number }>(
+            'SELECT attempts FROM sync_outbox WHERE idempotency_key = ?',
+            [result.idempotency_key],
+          );
+          if (row) {
+            const attempts = row.attempts + 1;
+            const backoffMs = Math.min(60_000 * 5, Math.pow(2, attempts) * 2000);
+            await db.runAsync(
+              'UPDATE sync_outbox SET attempts = ?, next_retry_at = ?, last_error = ? WHERE idempotency_key = ?',
+              [
+                attempts,
+                Date.now() + backoffMs,
+                result.message || 'Server rejected mutation.',
+                result.idempotency_key,
+              ],
+            );
+          }
+        }
+      }
+    });
   },
 
   async markMutationDone(idempotencyKey: string): Promise<void> {

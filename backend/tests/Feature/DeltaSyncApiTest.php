@@ -342,4 +342,118 @@ class DeltaSyncApiTest extends TestCase
         $this->assertStringNotContainsString('insert into', strtolower($badOrderMessage));
         $this->assertStringContainsString('linked record', strtolower($badOrderMessage));
     }
+
+    public function test_repeated_offline_to_online_delta_sync_is_idempotent_and_cursor_accurate(): void
+    {
+        $t1 = now()->subMinutes(4)->toIso8601ZuluString();
+        $t2 = now()->addSeconds(2)->toIso8601ZuluString();
+
+        $customerId = (string) Str::uuid();
+        $orderId = (string) Str::uuid();
+        $itemId = (string) Str::uuid();
+        $stepId = (string) Str::uuid();
+
+        $cycle1Mutations = [
+            [
+                'idempotency_key' => 'delta-cust-1',
+                'entity' => 'customers',
+                'action' => 'create',
+                'id' => $customerId,
+                'updated_at' => $t1,
+                'data' => ['name' => 'Delta Buyer'],
+            ],
+            [
+                'idempotency_key' => 'delta-order-1',
+                'entity' => 'orders',
+                'action' => 'create',
+                'id' => $orderId,
+                'updated_at' => $t1,
+                'data' => [
+                    'order_reference' => 'Order 1',
+                    'customer_id' => $customerId,
+                    'fulfillment_type' => 'delivery',
+                    'requested_date' => now()->toDateString(),
+                    'total_amount' => 750,
+                ],
+            ],
+            [
+                'idempotency_key' => 'delta-item-1',
+                'entity' => 'order_items',
+                'action' => 'create',
+                'id' => $itemId,
+                'updated_at' => $t1,
+                'data' => [
+                    'order_id' => $orderId,
+                    'product_name_snapshot' => 'Lasagna Tray',
+                    'variant_name_snapshot' => 'Medium',
+                    'unit_price' => 750,
+                    'quantity' => 1,
+                    'line_total' => 750,
+                ],
+            ],
+            [
+                'idempotency_key' => 'delta-step-1',
+                'entity' => 'order_fulfillment_steps',
+                'action' => 'create',
+                'id' => $stepId,
+                'updated_at' => $t1,
+                'data' => [
+                    'order_id' => $orderId,
+                    'step_key' => 'order_verified',
+                    'label' => 'Order verified',
+                    'sort_order' => 1,
+                    'is_completed' => false,
+                ],
+            ],
+        ];
+
+        // Cycle 1: push + initial pull
+        $push1 = $this->postJson('/api/sync/push', ['mutations' => $cycle1Mutations]);
+        $push1->assertOk();
+        foreach ($push1->json('results') as $r) {
+            $this->assertSame('accepted', $r['status']);
+        }
+
+        $pull1 = $this->getJson('/api/sync/pull');
+        $pull1->assertOk();
+        $cursor1 = (string) $pull1->json('server_time');
+        $this->assertNotEmpty($cursor1);
+        $this->assertCount(1, $pull1->json('changes.orders'));
+
+        // Cycle 2: replay cycle 1 + toggle fulfillment step completed
+        $cycle2Mutations = array_merge($cycle1Mutations, [
+            [
+                'idempotency_key' => 'delta-step-1-update',
+                'entity' => 'order_fulfillment_steps',
+                'action' => 'update',
+                'id' => $stepId,
+                'updated_at' => $t2,
+                'data' => [
+                    'order_id' => $orderId,
+                    'step_key' => 'order_verified',
+                    'label' => 'Order verified',
+                    'sort_order' => 1,
+                    'is_completed' => true,
+                    'completed_at' => $t2,
+                ],
+            ],
+        ]);
+
+        $push2 = $this->postJson('/api/sync/push', ['mutations' => $cycle2Mutations]);
+        $push2->assertOk();
+        $this->assertSame('duplicate', $push2->json('results.0.status'));
+        $this->assertSame('duplicate', $push2->json('results.1.status'));
+        $this->assertSame('duplicate', $push2->json('results.2.status'));
+        $this->assertSame('duplicate', $push2->json('results.3.status'));
+        $this->assertSame('accepted', $push2->json('results.4.status'));
+
+        // Incremental pull since cursor1 returns only the updated step, not unchanged Cycle 1 rows
+        $pull2 = $this->getJson('/api/sync/pull?since='.urlencode($cursor1));
+        $pull2->assertOk();
+        $this->assertCount(0, $pull2->json('changes.customers'));
+        $this->assertCount(0, $pull2->json('changes.orders'));
+        $this->assertCount(0, $pull2->json('changes.order_items'));
+        $this->assertCount(1, $pull2->json('changes.order_fulfillment_steps'));
+        $this->assertTrue((bool) $pull2->json('changes.order_fulfillment_steps.0.is_completed'));
+    }
 }

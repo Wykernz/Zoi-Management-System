@@ -5,6 +5,15 @@ import type {
   SyncEntityName,
 } from '@/types/models';
 
+export interface PushResultItem {
+  idempotency_key: string;
+  entity: SyncEntityName;
+  id: string;
+  status: string;
+  message?: string;
+  server_record?: Record<string, any> | null;
+}
+
 export interface LocalDatabase {
   init(): Promise<void>;
   list<T extends BaseRecord>(entity: SyncEntityName): Promise<T[]>;
@@ -18,6 +27,8 @@ export interface LocalDatabase {
   getFailedCount(): Promise<number>;
   getFailedItems(): Promise<Array<{ id: string; entity: string; error: string }>>;
   retryFailed(): Promise<void>;
+  markMutationsSyncing(keys: string[]): Promise<void>;
+  applyPushResults(results: PushResultItem[]): Promise<void>;
   markMutationDone(idempotencyKey: string): Promise<void>;
   recordMutationFailure(idempotencyKey: string, errorMessage: string): Promise<void>;
   patchOutboxRecordField(entity: SyncEntityName, recordId: string, field: string, value: string): Promise<void>;

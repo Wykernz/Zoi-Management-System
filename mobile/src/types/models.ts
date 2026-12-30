@@ -151,6 +151,8 @@ export interface InventoryItem extends BaseRecord {
   notes?: string | null;
 }
 
+export type OutboxStatus = 'pending' | 'syncing' | 'synced' | 'failed';
+
 export interface OutboxMutation {
   idempotency_key: string;
   entity: SyncEntityName;
@@ -158,6 +160,7 @@ export interface OutboxMutation {
   record_id: string;
   data: Record<string, any>;
   updated_at: string;
+  status?: OutboxStatus;
   attempts: number;
   next_retry_at: number;
   last_error?: string | null;

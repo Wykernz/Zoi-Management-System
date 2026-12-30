@@ -1,5 +1,5 @@
 import Dexie, { type Table } from 'dexie';
-import type { LocalDatabase } from './types';
+import type { LocalDatabase, PushResultItem } from './types';
 import type {
   BaseRecord,
   OutboxMutation,
@@ -128,6 +128,7 @@ export const webDb: LocalDatabase = {
   async enqueueMutation(mutation): Promise<void> {
     await getDb().sync_outbox.put({
       ...mutation,
+      status: 'pending',
       attempts: 0,
       next_retry_at: 0,
       last_error: null,
@@ -181,10 +182,90 @@ export const webDb: LocalDatabase = {
       db.pending_uploads.filter((u) => u.attempts > 0 || u.next_retry_at > 0).toArray(),
     ]);
     for (const m of muts) {
-      await db.sync_outbox.put({ ...m, attempts: 0, next_retry_at: 0, last_error: null });
+      await db.sync_outbox.put({ ...m, status: 'pending', attempts: 0, next_retry_at: 0, last_error: null });
     }
     for (const u of ups) {
       await db.pending_uploads.put({ ...u, attempts: 0, next_retry_at: 0 });
+    }
+  },
+
+  async markMutationsSyncing(keys: string[]): Promise<void> {
+    if (keys.length === 0) return;
+    const db = getDb();
+    const existing = await db.sync_outbox.bulkGet(keys);
+    const updates = existing
+      .filter((m): m is OutboxMutation => Boolean(m))
+      .map((m) => ({ ...m, status: 'syncing' as const }));
+    if (updates.length > 0) {
+      await db.sync_outbox.bulkPut(updates);
+    }
+  },
+
+  async applyPushResults(results: PushResultItem[]): Promise<void> {
+    if (results.length === 0) return;
+    const db = getDb();
+    const keysToDelete: string[] = [];
+    const failedResults: PushResultItem[] = [];
+    const recordsByEntity = new Map<SyncEntityName, Record<string, any>[]>();
+
+    for (const result of results) {
+      if (
+        result.status === 'accepted' ||
+        result.status === 'duplicate' ||
+        result.status === 'conflict_server_wins'
+      ) {
+        if (result.server_record) {
+          const list = recordsByEntity.get(result.entity);
+          if (list) list.push(result.server_record);
+          else recordsByEntity.set(result.entity, [result.server_record]);
+        }
+        if (result.idempotency_key) keysToDelete.push(result.idempotency_key);
+      } else if (result.idempotency_key) {
+        failedResults.push(result);
+      }
+    }
+
+    // Batch-merge accepted records preserving local offline image/receipt URIs
+    for (const [entity, serverRecords] of recordsByEntity.entries()) {
+      const table = tableFor(db, entity);
+      const existingList = await table.bulkGet(serverRecords.map((r) => r.id));
+      const merged = serverRecords.map((sr, i) => {
+        const existing = existingList[i] as Record<string, any> | undefined;
+        return {
+          ...sr,
+          ...(existing?.local_image_uri ? { local_image_uri: existing.local_image_uri } : {}),
+          ...(existing?.local_receipt_uri ? { local_receipt_uri: existing.local_receipt_uri } : {}),
+          _pending: false,
+        } as BaseRecord;
+      });
+      await table.bulkPut(merged);
+    }
+
+    if (keysToDelete.length > 0) {
+      await db.sync_outbox.bulkDelete(keysToDelete);
+    }
+
+    if (failedResults.length > 0) {
+      const existingOutbox = await db.sync_outbox.bulkGet(
+        failedResults.map((r) => r.idempotency_key),
+      );
+      const failedUpdates: OutboxMutation[] = [];
+      for (let i = 0; i < failedResults.length; i++) {
+        const current = existingOutbox[i];
+        if (!current) continue;
+        const attempts = current.attempts + 1;
+        const backoffMs = Math.min(60_000 * 5, Math.pow(2, attempts) * 2000);
+        failedUpdates.push({
+          ...current,
+          status: attempts >= MAX_ATTEMPTS ? 'failed' : 'pending',
+          attempts,
+          next_retry_at: Date.now() + backoffMs,
+          last_error: failedResults[i].message || 'Server rejected mutation.',
+        });
+      }
+      if (failedUpdates.length > 0) {
+        await db.sync_outbox.bulkPut(failedUpdates);
+      }
     }
   },
 

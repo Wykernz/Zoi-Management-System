@@ -5,6 +5,18 @@ import type { PendingUpload, SyncStatus } from '@/types/models';
 const PUSH_BATCH_SIZE = 50;
 const UPLOAD_CONCURRENCY = 2;
 
+const ENTITY_PUSH_ORDER: Record<string, number> = {
+  customers: 1,
+  products: 2,
+  product_variants: 3,
+  orders: 4,
+  order_items: 5,
+  order_fulfillment_steps: 6,
+  payments: 7,
+  expenses: 8,
+  inventory_items: 9,
+};
+
 export interface SyncSnapshot {
   status: SyncStatus;
   pendingCount: number;
@@ -130,10 +142,15 @@ export class SyncManager {
     }, 4000);
 
     try {
-      // 1. Push queued JSON outbox mutations in controlled batches (idempotent + LWW)
-      const pendingMutations = await localDb.getPendingMutations();
+      // 1. Push queued JSON outbox mutations in strict parent-before-child batches (idempotent + LWW)
+      const pendingMutations = (await localDb.getPendingMutations()).sort((a, b) => {
+        const orderA = ENTITY_PUSH_ORDER[a.entity] ?? 99;
+        const orderB = ENTITY_PUSH_ORDER[b.entity] ?? 99;
+        return orderA - orderB || a.created_at - b.created_at;
+      });
       for (let i = 0; i < pendingMutations.length; i += PUSH_BATCH_SIZE) {
         const batch = pendingMutations.slice(i, i + PUSH_BATCH_SIZE);
+        await localDb.markMutationsSyncing(batch.map((m) => m.idempotency_key));
         const pushRes = await apiClient.syncPush(
           token,
           batch.map((m) => ({
@@ -146,29 +163,7 @@ export class SyncManager {
           })),
         );
 
-        for (const result of pushRes.results) {
-          if (
-            result.status === 'accepted' ||
-            result.status === 'duplicate' ||
-            result.status === 'conflict_server_wins'
-          ) {
-            if (result.server_record) {
-              const existing = await localDb.getById<any>(result.entity, result.id);
-              await localDb.put(result.entity, {
-                ...result.server_record,
-                ...(existing?.local_image_uri ? { local_image_uri: existing.local_image_uri } : {}),
-                ...(existing?.local_receipt_uri ? { local_receipt_uri: existing.local_receipt_uri } : {}),
-                _pending: false,
-              });
-            }
-            await localDb.markMutationDone(result.idempotency_key);
-          } else {
-            await localDb.recordMutationFailure(
-              result.idempotency_key,
-              result.message || 'Server rejected mutation.',
-            );
-          }
-        }
+        await localDb.applyPushResults(pushRes.results);
       }
 
       // 2. Pull server delta changes since last cursor (1 single Postgres round-trip)

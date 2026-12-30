@@ -257,8 +257,16 @@ class SyncService
             }
         }
 
-        // 6. Execute non-order entities first (customers, products, variants, expenses, inventory)
+        // 6. Execute non-order entities first in strict parent-before-child order
+        //    (customers -> products -> product_variants -> expenses -> inventory_items).
         //    Each runs in its own isolated transaction so one error never poisons the rest (no 25P02).
+        $entityRank = array_flip(array_keys(self::ENTITIES));
+        usort(
+            $nonOrderItems,
+            fn ($a, $b) => ($entityRank[$a['item']['entity']] ?? 99) <=> ($entityRank[$b['item']['entity']] ?? 99)
+                ?: $a['index'] <=> $b['index']
+        );
+
         foreach ($nonOrderItems as $entry) {
             $idx = $entry['index'];
             $item = $entry['item'];
