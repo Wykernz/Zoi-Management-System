@@ -13,12 +13,14 @@ class CustomerController extends Controller
     {
         $search = trim((string) $request->string('search'));
 
+        $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
         $customers = Customer::withCount('orders')
-            ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('phone', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
+            ->when($search !== '', function ($q) use ($search, $likeOp) {
+                $q->where(function ($sub) use ($search, $likeOp) {
+                    $sub->where('name', $likeOp, "%{$search}%")
+                        ->orWhere('phone', $likeOp, "%{$search}%")
+                        ->orWhere('email', $likeOp, "%{$search}%");
                 });
             })
             ->orderBy('name')

@@ -181,6 +181,7 @@ export interface PendingUpload {
   local_uri?: string | null;
   attempts: number;
   next_retry_at: number;
+  last_error?: string | null;
   created_at: number;
 }
 

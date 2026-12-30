@@ -67,14 +67,15 @@ class DashboardController extends Controller
         // 3. Low-stock count directly in SQL (zero full-table PHP hydration)
         $lowStockCount = InventoryItem::whereColumn('current_stock', '<=', 'reorder_level')->count();
 
-        // 4. 14-day sales trend aggregated directly in SQL
+        // 4. 14-day sales trend aggregated directly in SQL (index-friendly range predicate)
         $trendStart = $now->copy()->subDays(13)->startOfDay()->format('Y-m-d H:i:s');
+        $dayExpr = DB::connection()->getDriverName() === 'pgsql' ? 'created_at::date' : 'DATE(created_at)';
         $trendRows = DB::table('orders')
             ->whereNull('deleted_at')
             ->where('status', '!=', OrderStatus::Cancelled->value)
             ->where('created_at', '>=', $trendStart)
-            ->selectRaw('DATE(created_at) AS day_key, COALESCE(SUM(total_amount), 0) AS sales, COUNT(*) AS orders')
-            ->groupByRaw('DATE(created_at)')
+            ->selectRaw("{$dayExpr} AS day_key, COALESCE(SUM(total_amount), 0) AS sales, COUNT(*) AS orders")
+            ->groupByRaw($dayExpr)
             ->get()
             ->keyBy('day_key');
 

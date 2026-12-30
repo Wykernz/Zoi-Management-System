@@ -116,32 +116,65 @@ class SyncService
             }
         }
 
-        // 4. Pre-load existing order_reference -> id map once if any order mutations are present
+        // 4. Scope order_reference collision check and product/variant FK checks to incoming batch only
         /** @var array<string, string> $usedOrderRefs lowercase ref => order UUID */
         $usedOrderRefs = [];
         $nextOrderNum = 1;
         if ($hasOrderMutations) {
-            $existingRefs = Order::withTrashed()->pluck('id', 'order_reference');
-            $nextOrderNum = $existingRefs->count() + 1;
-            foreach ($existingRefs as $ref => $id) {
-                $refStr = (string) $ref;
-                $usedOrderRefs[strtolower($refStr)] = (string) $id;
-                if (preg_match('/^Order\s+(\d+)$/i', $refStr, $m)) {
-                    $nextOrderNum = max($nextOrderNum, ((int) $m[1]) + 1);
+            $incomingRefs = [];
+            foreach ($mutations as $m) {
+                if (($m['entity'] ?? '') === 'orders' && strtolower((string) ($m['action'] ?? '')) !== 'delete') {
+                    $ref = trim((string) ($m['data']['order_reference'] ?? ''));
+                    if ($ref !== '') {
+                        $incomingRefs[$ref] = true;
+                    }
+                }
+            }
+
+            if ($incomingRefs !== []) {
+                $existingRefs = Order::withTrashed()
+                    ->whereIn('order_reference', array_keys($incomingRefs))
+                    ->pluck('id', 'order_reference');
+                foreach ($existingRefs as $ref => $id) {
+                    $usedOrderRefs[strtolower((string) $ref)] = (string) $id;
+                }
+            }
+
+            $nextOrderNum = Order::withTrashed()->count() + 1;
+        }
+
+        // Scope product / variant FK validation to ONLY the UUIDs referenced by incoming order_items
+        $referencedProductIds = [];
+        $referencedVariantIds = [];
+        if (isset($idsByEntity['order_items'])) {
+            foreach ($mutations as $m) {
+                if (($m['entity'] ?? '') !== 'order_items' || strtolower((string) ($m['action'] ?? '')) === 'delete') {
+                    continue;
+                }
+                $pid = (string) ($m['data']['product_id'] ?? '');
+                if ($pid !== '' && Str::isUuid($pid)) {
+                    $referencedProductIds[$pid] = true;
+                }
+                $vid = (string) ($m['data']['product_variant_id'] ?? '');
+                if ($vid !== '' && Str::isUuid($vid)) {
+                    $referencedVariantIds[$vid] = true;
                 }
             }
         }
-
-        // Pre-load existing product / variant UUIDs when order_items are present so stale nullable FKs never trigger 23503
-        $hasOrderItemMutations = isset($idsByEntity['order_items']);
         /** @var array<string, true> $validProductIds */
-        $validProductIds = $hasOrderItemMutations
-            ? array_fill_keys(Product::withTrashed()->pluck('id')->map(fn ($id) => (string) $id)->all(), true)
-            : [];
+        $validProductIds = $referencedProductIds === []
+            ? []
+            : array_fill_keys(
+                Product::withTrashed()->whereIn('id', array_keys($referencedProductIds))->pluck('id')->map(fn ($id) => (string) $id)->all(),
+                true
+            );
         /** @var array<string, true> $validVariantIds */
-        $validVariantIds = $hasOrderItemMutations
-            ? array_fill_keys(ProductVariant::withTrashed()->pluck('id')->map(fn ($id) => (string) $id)->all(), true)
-            : [];
+        $validVariantIds = $referencedVariantIds === []
+            ? []
+            : array_fill_keys(
+                ProductVariant::withTrashed()->whereIn('id', array_keys($referencedVariantIds))->pluck('id')->map(fn ($id) => (string) $id)->all(),
+                true
+            );
 
         // 5. Partition into: (a) immediate validation/duplicate results, (b) non-order mutations, (c) per-order bundles
         /** @var array<int, array<string, mixed>> $resultsByIndex */

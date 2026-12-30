@@ -1,72 +1,110 @@
-# Patisserie de Zoi — Production Deployment Guide (Render + Supabase)
+# Patisserie de Zoi — Production Deployment & Operations Guide
 
-This repository is split into two clean modules:
-- **`/backend`** — Laravel 13 REST API + Sanctum + Delta Sync Engine (Dockerized PHP-FPM + Nginx)
-- **`/mobile`** — Offline-First Expo App (iOS Safari PWA + Native Android/iOS)
+## Architecture (100% Free Tier, No Card)
 
----
-
-## Step 1 — Set Up Free Supabase (PostgreSQL + Storage)
-
-1. Go to [https://supabase.com](https://supabase.com) → **New Project** (e.g. `patisserie-de-zoi`, region **Singapore `ap-southeast-1`**).
-2. **Copy PostgreSQL Connection String:**
-   - Click **Connect** → choose **Transaction Pooler** (or **Direct** IPv4) → copy the `postgresql://...` URI.
-   - This becomes `DATABASE_URL` on Render.
-3. **Create Public Storage Bucket (`zoi-uploads`):**
-   - Go to **Storage** → **New Bucket** → name it **`zoi-uploads`**, toggle **Public bucket = ON**.
-4. **Create S3 Access Keys for Laravel:**
-   - Go to **Project Settings** → **Storage** → **S3 Access Keys** → **New access key**.
-   - Note:
-     - `AWS_ACCESS_KEY_ID` = Access Key ID
-     - `AWS_SECRET_ACCESS_KEY` = Secret Access Key
-     - `AWS_DEFAULT_REGION` = your project region (e.g. `ap-southeast-1`)
-     - `AWS_BUCKET` = `zoi-uploads`
-     - `AWS_ENDPOINT` = `https://<PROJECT_REF>.supabase.co/storage/v1/s3`
-     - `AWS_URL` = `https://<PROJECT_REF>.supabase.co/storage/v1/object/public/zoi-uploads`
-     - `AWS_USE_PATH_STYLE_ENDPOINT` = `true`
+| Layer | Platform | Live URL / Target | Notes |
+| :--- | :--- | :--- | :--- |
+| **Frontend (iOS PWA)** | Vercel (static `dist`) | `https://zoi-management-system.vercel.app` | Root `mobile`, build `npm run build:pwa`, Workbox offline shell |
+| **Backend API** | Wasmer.io Edge (`phpix`) | `https://zoi-management-system.wasmer.app` | Root `backend`, PHP preset, `PHPRC=/app/config/` |
+| **Database** | Supabase PostgreSQL | `ap-southeast-1` | App traffic uses **PgBouncer Transaction Mode (`6543`)**; direct schema migrations use **`5432`** |
+| **File Storage** | Supabase Storage (S3) | Bucket `zoi-uploads` | Durable uploads up to **10 MB**; ephemeral local/public disk is blocked in production |
 
 ---
 
-## Step 2 — Deploy `/backend` on Render (Free Tier)
+## Required Environment Variables
 
-1. Go to [https://dashboard.render.com](https://dashboard.render.com) → **New +** → **Blueprint**.
-2. Select **`Wykernz/Zoi-Management-System`** (branch: `main`). Render detects `render.yaml` (`rootDir: backend`).
-3. Fill in the secret environment variables:
-   - `APP_URL`: `https://zoi-management-api.onrender.com`
-   - `APP_KEY`: generate with `php backend/artisan key:generate --show`
-   - `FRONTEND_URL`: your deployed Vercel/Netlify PWA URL (comma-separated if multiple)
-   - `DATABASE_URL`: Supabase PostgreSQL connection string
-   - `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT`, `AWS_URL` from Step 1
-   - `ADMIN_EMAIL`: `zoiebernate@gmail.com`
-   - `ADMIN_PASSWORD`: your strong owner password
-4. Click **Apply**. On boot, `backend/docker/entrypoint.sh`:
-   - Configures Nginx on Render's `$PORT` with **`client_max_body_size 16M`**
-   - Configures PHP-FPM with **`upload_max_filesize = 12M` / `post_max_size = 16M`**
-   - Caches config & routes
-   - Runs `php artisan migrate --force` and seeds baseline settings
-   - Creates your owner account from `ADMIN_EMAIL` / `ADMIN_PASSWORD`
+### Wasmer.io (Backend)
+See [`backend/.env.production.example`](backend/.env.production.example):
+- `APP_ENV=production`, `APP_DEBUG=false`, `APP_TIMEZONE=Asia/Manila`
+- `APP_KEY=<generated>`
+- `APP_URL=https://zoi-management-system.wasmer.app`
+- `FRONTEND_URL=https://zoi-management-system.vercel.app`
+- `LOG_CHANNEL=stderr`, `LOG_LEVEL=warning`
+- `QUEUE_CONNECTION=sync`
+- `PHPRC=/app/config/` (loads [`config/php.ini`](config/php.ini): `12M` upload, `16M` post, `expose_php=Off`, OPcache)
+- `DB_CONNECTION=pgsql`, `DB_PORT=6543`, `DB_SSLMODE=require`, `DB_EMULATE_PREPARES=true`, `DB_CONNECT_TIMEOUT=10`
+- `FILESYSTEM_DISK=s3` + Supabase S3 keys (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT`, `AWS_URL`, `AWS_USE_PATH_STYLE_ENDPOINT=true`)
+- `ADMIN_EMAIL` / `ADMIN_PASSWORD` (for idempotent owner bootstrap in root `artisan`)
+
+> **Important:** Do NOT replace Wasmer's GitHub PHP preset with a hand-pinned `wasmer.toml` `php/php = "=8.3.4"` package, because `phpix` (`PHP 8.3.36`) already bundles `pdo_pgsql`.
+
+### Vercel (Frontend)
+- Root Directory: `mobile`
+- Build Command: `npm run build:pwa`
+- Output Directory: `dist`
+- Env Var: `EXPO_PUBLIC_API_URL=https://zoi-management-system.wasmer.app`
 
 ---
 
-## Step 3 — Verify Live Backend
+## Database Migrations & Pooling Notes
+- **App traffic:** Uses `DB_PORT=6543` (Supabase PgBouncer Transaction Mode) with `PDO::ATTR_EMULATE_PREPARES=true` and isolated per-order `DB::transaction()` bundles.
+- **Direct migrations (if needed):** Use `DB_DIRECT_URL` (port `5432`, `pgsql_direct` connection in `backend/config/database.php`):
+  ```bash
+  php backend/artisan migrate --database=pgsql_direct --force
+  ```
+- **Never** run `migrate:fresh` or wipe `patisserie_de_zoi_offline_v1` / SQLite `SCHEMA_VERSION = 1`.
 
+---
+
+## Smoke-Test Commands (Post-Deploy)
+
+### 1. Health & Cold-Start Latency Check
 ```bash
-# 1. Health check (Render monitors this automatically)
-curl https://zoi-management-api.onrender.com/api/health
-# Expected: {"status":"ok","app":"Patisserie de Zoi","database":"ok",...}
-
-# 2. Sign in for Sanctum token
-curl -X POST https://zoi-management-api.onrender.com/api/auth/login \
-  -H "Content-Type: application/json" \
-  -d '{"email":"zoiebernate@gmail.com","password":"<YOUR_PASSWORD>","device_name":"smoke-test"}'
-
-# 3. Verify Supabase Storage upload (up to 10 MB)
-curl -X POST https://zoi-management-api.onrender.com/api/uploads \
-  -H "Authorization: Bearer <TOKEN>" \
-  -F "folder=products" \
-  -F "file=@sample.jpg"
-
-# 4. Verify Delta Sync pull
-curl "https://zoi-management-api.onrender.com/api/sync/pull" \
-  -H "Authorization: Bearer <TOKEN>"
+curl -i -w "\nTotal: %{time_total}s\n" https://zoi-management-system.wasmer.app/api/health
 ```
+Verify: HTTP `200`, `"database":"ok"`, `X-Request-Id` header present, no `X-Powered-By`.
+
+### 2. CORS Preflight Check
+```bash
+curl -i -X OPTIONS https://zoi-management-system.wasmer.app/api/sync/push \
+  -H "Origin: https://zoi-management-system.vercel.app" \
+  -H "Access-Control-Request-Method: POST" \
+  -H "Access-Control-Request-Headers: content-type,authorization,idempotency-key,x-request-id,if-none-match"
+```
+Verify: HTTP `204`, `Access-Control-Allow-Origin: https://zoi-management-system.vercel.app`.
+
+### 3. Login + Concurrent/Idempotent Order Check
+```bash
+TOKEN=$(curl -s -X POST https://zoi-management-system.wasmer.app/api/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"<OWNER_EMAIL>","password":"<PASSWORD>","device_name":"smoke"}' | jq -r .token)
+
+IDEM="smoke-$(date +%s)"
+curl -s -X POST https://zoi-management-system.wasmer.app/api/orders \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Idempotency-Key: $IDEM" \
+  -H "Content-Type: application/json" \
+  -d '{"customer_id":"<UUID>","fulfillment_type":"pickup","requested_date":"2026-12-31","items":[{"product_variant_id":"<UUID>","quantity":1}]}'
+# Repeat with the same Idempotency-Key: must return the exact same order id (no duplicate).
+```
+
+### 4. Product Image Upload >2 MB Check
+```bash
+curl -i -X POST https://zoi-management-system.wasmer.app/api/uploads \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "folder=products" \
+  -F "file=@sample-3mb.jpg"
+```
+Verify: HTTP `201` with `disk: "s3"` and public Supabase URL.
+
+### 5. Delta Sync & Offline Replay Check
+```bash
+curl -i -H "Authorization: Bearer $TOKEN" -H "Accept-Encoding: gzip" \
+  "https://zoi-management-system.wasmer.app/api/sync/pull"
+```
+Verify: HTTP `200`, `Content-Encoding: gzip`, `Vary` includes `Origin` and `Accept-Encoding`, `X-Request-Id` present.
+
+---
+
+## Pre-Deploy Checklist
+- [ ] `php artisan test` passes in `backend/`
+- [ ] `npx tsc --noEmit` passes in `mobile/`
+- [ ] `npm run build:pwa` succeeds and generates `mobile/dist/sw.js`
+- [ ] `PHPRC=/app/config/` is set in Wasmer env vars
+- [ ] `FILESYSTEM_DISK=s3` and Supabase S3 keys are set in Wasmer env vars
+- [ ] `APP_DEBUG=false`, `LOG_CHANNEL=stderr`, `QUEUE_CONNECTION=sync`
+
+## Rollback Steps
+- **Vercel:** Open Deployments → select previous green deployment → **Promote to Production** (~10s).
+- **Wasmer.io:** Open App → Deployments → redeploy previous version ID, or `git revert <commit>` and push to `main`.
+- **Database migrations:** Run `php backend/artisan migrate:rollback --step=1 --database=pgsql_direct --force` (migration `000016_drop_redundant_indexes` has a full `down()` method recreating dropped indexes).

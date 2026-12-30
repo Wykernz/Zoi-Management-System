@@ -89,7 +89,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     });
   }, [token, autoSyncEnabled]);
 
-  // Lightweight foreground polling fallback (12s) so updates from other devices arrive near-realtime
+  // Lightweight foreground polling fallback (45s) so updates arrive cleanly without hammering cross-region API
   useEffect(() => {
     if (!token || !autoSyncEnabled) return;
     const interval = setInterval(() => {
@@ -100,7 +100,7 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       if (isForeground) {
         syncManager.scheduleSync(token, 200);
       }
-    }, 12_000);
+    }, 45_000);
     return () => clearInterval(interval);
   }, [token, autoSyncEnabled]);
 

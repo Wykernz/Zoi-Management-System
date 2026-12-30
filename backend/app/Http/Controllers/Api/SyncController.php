@@ -18,7 +18,7 @@ class SyncController extends Controller
 
     public function push(SyncPushRequest $request): JsonResponse
     {
-        $requestId = (string) ($request->header('X-Request-Id') ?: Str::uuid());
+        $requestId = (string) ($request->attributes->get('request_id') ?: $request->header('X-Request-Id') ?: Str::uuid());
         $startedAt = microtime(true);
 
         $response = $this->syncService->push($request->validated('mutations'), $request->user());
@@ -53,7 +53,7 @@ class SyncController extends Controller
 
     public function pull(Request $request): JsonResponse
     {
-        $requestId = (string) ($request->header('X-Request-Id') ?: Str::uuid());
+        $requestId = (string) ($request->attributes->get('request_id') ?: $request->header('X-Request-Id') ?: Str::uuid());
         $startedAt = microtime(true);
 
         $validated = $request->validate([

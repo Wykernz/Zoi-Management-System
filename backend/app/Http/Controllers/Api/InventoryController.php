@@ -14,8 +14,10 @@ class InventoryController extends Controller
         $search = trim((string) $request->string('search'));
         $perPage = min(max((int) $request->integer('per_page', 50), 1), 100);
 
+        $likeOp = \Illuminate\Support\Facades\DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
         $paginator = InventoryItem::query()
-            ->when($search !== '', fn ($q) => $q->where('name', 'like', "%{$search}%"))
+            ->when($search !== '', fn ($q) => $q->where('name', $likeOp, "%{$search}%"))
             ->orderBy('name')
             ->paginate($perPage);
 

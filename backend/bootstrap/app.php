@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Middleware\AttachRequestId;
 use App\Http\Middleware\CompressApiResponse;
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\SecurityHeaders;
@@ -22,7 +23,9 @@ return Application::configure(basePath: dirname(__DIR__))
             SecurityHeaders::class,
         ]);
 
-        $middleware->api(append: [
+        $middleware->api(prepend: [
+            AttachRequestId::class,
+        ], append: [
             SecurityHeaders::class,
             CompressApiResponse::class,
         ]);

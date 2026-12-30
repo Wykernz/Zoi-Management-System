@@ -33,7 +33,14 @@ class CompressApiResponse
 
         $response->setContent($compressed);
         $response->headers->set('Content-Encoding', 'gzip');
-        $response->headers->set('Vary', 'Accept-Encoding');
+
+        $existingVary = (string) $response->headers->get('Vary', '');
+        $varyParts = array_values(array_filter(array_map('trim', explode(',', $existingVary))));
+        $lowerVary = array_map('strtolower', $varyParts);
+        if (! in_array('accept-encoding', $lowerVary, true)) {
+            $varyParts[] = 'Accept-Encoding';
+        }
+        $response->headers->set('Vary', implode(', ', $varyParts));
         $response->headers->set('Content-Length', (string) strlen($compressed));
 
         return $response;

@@ -7,6 +7,7 @@ use App\Enums\FulfillmentType;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
+use App\Models\IdempotencyKey;
 use App\Models\Order;
 use App\Models\ProductVariant;
 use App\Services\OrderFulfillmentChecklistService;
@@ -16,6 +17,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 class OrderController extends Controller
 {
@@ -29,15 +31,17 @@ class OrderController extends Controller
         $status = (string) $request->string('status');
         $type = (string) $request->string('fulfillment_type');
 
+        $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
         $orders = Order::with([
             'customer:id,name,phone',
             'items:id,order_id,product_name_snapshot,variant_name_snapshot,unit_price,quantity,line_total',
             'fulfillmentSteps:id,order_id,step_key,label,sort_order,is_completed,completed_at',
         ])
-            ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->where('order_reference', 'like', "%{$search}%")
-                        ->orWhereHas('customer', fn ($cq) => $cq->where('name', 'like', "%{$search}%"));
+            ->when($search !== '', function ($q) use ($search, $likeOp) {
+                $q->where(function ($sub) use ($search, $likeOp) {
+                    $sub->where('order_reference', $likeOp, "%{$search}%")
+                        ->orWhereHas('customer', fn ($cq) => $cq->where('name', $likeOp, "%{$search}%"));
                 });
             })
             ->when($status !== '', fn ($q) => $q->where('status', $status))
@@ -70,74 +74,109 @@ class OrderController extends Controller
             'items.*.special_instructions' => ['nullable', 'string', 'max:500'],
         ]);
 
-        $order = DB::transaction(function () use ($data, $request) {
-            $variants = ProductVariant::with('product')
-                ->whereIn('id', array_column($data['items'], 'product_variant_id'))
-                ->get()
-                ->keyBy('id');
-
-            $prepared = [];
-            $subtotal = 0.0;
-
-            foreach ($data['items'] as $row) {
-                /** @var ProductVariant $variant */
-                $variant = $variants->get($row['product_variant_id']);
-                $unitPrice = round((float) $variant->price, 2);
-                $qty = (int) $row['quantity'];
-                $lineTotal = round($unitPrice * $qty, 2);
-                $subtotal += $lineTotal;
-
-                $prepared[] = [
-                    'id' => $row['id'] ?? (string) Str::uuid(),
-                    'product_id' => $variant->product_id,
-                    'product_variant_id' => $variant->id,
-                    'product_name_snapshot' => $variant->product->name,
-                    'variant_name_snapshot' => $variant->name,
-                    'unit_price' => $unitPrice,
-                    'quantity' => $qty,
-                    'line_total' => $lineTotal,
-                    'special_instructions' => $row['special_instructions'] ?? null,
-                ];
+        $idempotencyKey = trim((string) $request->header('Idempotency-Key', ''));
+        if ($idempotencyKey !== '') {
+            $existingKey = IdempotencyKey::where('key', $idempotencyKey)->first();
+            if ($existingKey) {
+                return response()->json($existingKey->response_body, $existingKey->status_code);
             }
+        }
 
-            $subtotal = round($subtotal, 2);
-            $discount = round((float) ($data['discount_amount'] ?? 0), 2);
-            $fulfillmentType = FulfillmentType::from($data['fulfillment_type']);
-            $deliveryFee = $fulfillmentType === FulfillmentType::Delivery ? round((float) ($data['delivery_fee'] ?? 0), 2) : 0.0;
-            $total = max(0.0, round($subtotal - $discount + $deliveryFee, 2));
+        $orderId = $data['id'] ?? (string) Str::uuid();
+        $createOrder = function (?string $forcedReference = null) use ($data, $request, $orderId) {
+            return DB::transaction(function () use ($data, $request, $orderId, $forcedReference) {
+                $variants = ProductVariant::with('product')
+                    ->whereIn('id', array_column($data['items'], 'product_variant_id'))
+                    ->get()
+                    ->keyBy('id');
 
-            $orderId = $data['id'] ?? (string) Str::uuid();
-            $order = Order::create([
-                'id' => $orderId,
-                'order_reference' => $this->generateReference(),
-                'customer_id' => $data['customer_id'],
-                'created_by' => $request->user()->id,
-                'fulfillment_type' => $fulfillmentType,
-                'requested_date' => $data['requested_date'],
-                'requested_time' => $data['requested_time'] ?? null,
-                'status' => OrderStatus::Pending,
-                'payment_status' => PaymentStatus::Unpaid,
-                'fulfillment_status' => FulfillmentStatus::Pending,
-                'subtotal_amount' => $subtotal,
-                'discount_amount' => $discount,
-                'discount_reason' => $discount > 0 ? ($data['discount_reason'] ?? null) : null,
-                'delivery_fee' => $deliveryFee,
-                'total_amount' => $total,
-                'amount_paid' => 0.00,
-                'special_instructions' => $data['special_instructions'] ?? null,
-                'recipient_name' => $data['recipient_name'] ?? null,
-                'recipient_phone' => $data['recipient_phone'] ?? null,
-                'delivery_address' => $data['delivery_address'] ?? null,
+                $prepared = [];
+                $subtotal = 0.0;
+
+                foreach ($data['items'] as $row) {
+                    /** @var ProductVariant $variant */
+                    $variant = $variants->get($row['product_variant_id']);
+                    $unitPrice = round((float) $variant->price, 2);
+                    $qty = (int) $row['quantity'];
+                    $lineTotal = round($unitPrice * $qty, 2);
+                    $subtotal += $lineTotal;
+
+                    $prepared[] = [
+                        'id' => $row['id'] ?? (string) Str::uuid(),
+                        'product_id' => $variant->product_id,
+                        'product_variant_id' => $variant->id,
+                        'product_name_snapshot' => $variant->product->name,
+                        'variant_name_snapshot' => $variant->name,
+                        'unit_price' => $unitPrice,
+                        'quantity' => $qty,
+                        'line_total' => $lineTotal,
+                        'special_instructions' => $row['special_instructions'] ?? null,
+                    ];
+                }
+
+                $subtotal = round($subtotal, 2);
+                $discount = round((float) ($data['discount_amount'] ?? 0), 2);
+                $fulfillmentType = FulfillmentType::from($data['fulfillment_type']);
+                $deliveryFee = $fulfillmentType === FulfillmentType::Delivery ? round((float) ($data['delivery_fee'] ?? 0), 2) : 0.0;
+                $total = max(0.0, round($subtotal - $discount + $deliveryFee, 2));
+
+                $order = Order::create([
+                    'id' => $orderId,
+                    'order_reference' => $forcedReference ?? $this->generateReference(),
+                    'customer_id' => $data['customer_id'],
+                    'created_by' => $request->user()->id,
+                    'fulfillment_type' => $fulfillmentType,
+                    'requested_date' => $data['requested_date'],
+                    'requested_time' => $data['requested_time'] ?? null,
+                    'status' => OrderStatus::Pending,
+                    'payment_status' => PaymentStatus::Unpaid,
+                    'fulfillment_status' => FulfillmentStatus::Pending,
+                    'subtotal_amount' => $subtotal,
+                    'discount_amount' => $discount,
+                    'discount_reason' => $discount > 0 ? ($data['discount_reason'] ?? null) : null,
+                    'delivery_fee' => $deliveryFee,
+                    'total_amount' => $total,
+                    'amount_paid' => 0.00,
+                    'special_instructions' => $data['special_instructions'] ?? null,
+                    'recipient_name' => $data['recipient_name'] ?? null,
+                    'recipient_phone' => $data['recipient_phone'] ?? null,
+                    'delivery_address' => $data['delivery_address'] ?? null,
+                ]);
+
+                foreach ($prepared as $item) {
+                    $order->items()->create($item);
+                }
+
+                $this->checklistService->syncStepsForOrder($order, $request->user());
+
+                return $order->load(['customer', 'items', 'fulfillmentSteps', 'payments']);
+            });
+        };
+
+        try {
+            $order = $createOrder();
+        } catch (Throwable $e) {
+            $code = (string) $e->getCode();
+            $msg = strtolower($e->getMessage());
+            if (($code === '23505' || str_contains($msg, 'unique constraint')) && str_contains($msg, 'order_reference')) {
+                $fallbackRef = 'ORD-'.now()->format('Ymd').'-'.strtoupper(substr($orderId, 0, 6));
+                $order = $createOrder($fallbackRef);
+            } else {
+                throw $e;
+            }
+        }
+
+        if ($idempotencyKey !== '') {
+            IdempotencyKey::insertOrIgnore([
+                'key' => $idempotencyKey,
+                'user_id' => $request->user()?->id,
+                'method' => 'POST',
+                'path' => 'api/orders',
+                'status_code' => 201,
+                'response_body' => json_encode($order->toArray()),
+                'created_at' => now()->format('Y-m-d H:i:s'),
             ]);
-
-            foreach ($prepared as $item) {
-                $order->items()->create($item);
-            }
-
-            $this->checklistService->syncStepsForOrder($order, $request->user());
-
-            return $order->load(['customer', 'items', 'fulfillmentSteps', 'payments']);
-        });
+        }
 
         return response()->json($order, 201);
     }

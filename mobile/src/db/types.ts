@@ -37,7 +37,7 @@ export interface LocalDatabase {
   getPendingUploads(): Promise<PendingUpload[]>;
   getPendingUploadCount(): Promise<number>;
   removeUpload(id: string): Promise<void>;
-  recordUploadFailure(id: string): Promise<void>;
+  recordUploadFailure(id: string, errorMessage?: string): Promise<void>;
   getMeta(key: string): Promise<string | null>;
   setMeta(key: string, value: string): Promise<void>;
   clearAllData(): Promise<void>;

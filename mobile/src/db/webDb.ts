@@ -170,7 +170,7 @@ export const webDb: LocalDatabase = {
       ...ups.map((u) => ({
         id: u.id,
         entity: `${u.entity} image`,
-        error: 'Image upload failed after multiple retries.',
+        error: u.last_error || 'Image upload failed after multiple retries.',
       })),
     ];
   },
@@ -185,7 +185,7 @@ export const webDb: LocalDatabase = {
       await db.sync_outbox.put({ ...m, status: 'pending', attempts: 0, next_retry_at: 0, last_error: null });
     }
     for (const u of ups) {
-      await db.pending_uploads.put({ ...u, attempts: 0, next_retry_at: 0 });
+      await db.pending_uploads.put({ ...u, attempts: 0, next_retry_at: 0, last_error: null });
     }
   },
 
@@ -337,7 +337,7 @@ export const webDb: LocalDatabase = {
     await getDb().pending_uploads.delete(id);
   },
 
-  async recordUploadFailure(id: string): Promise<void> {
+  async recordUploadFailure(id: string, errorMessage?: string): Promise<void> {
     const db = getDb();
     const existing = await db.pending_uploads.get(id);
     if (!existing) return;
@@ -347,6 +347,7 @@ export const webDb: LocalDatabase = {
       ...existing,
       attempts,
       next_retry_at: Date.now() + backoffMs,
+      last_error: errorMessage || existing.last_error || 'Image upload failed.',
     });
   },
 

@@ -38,9 +38,15 @@ if ($status === 0 && isset($argv[1]) && $argv[1] === 'migrate') {
         ]);
     }
 
-    // Cache routes and events after deploy so Laravel skips reparsing on every request
+    // Cache routes, events, and views after deploy so Laravel skips reparsing on every request
     Artisan::call('route:cache');
     Artisan::call('event:cache');
+    Artisan::call('view:cache');
+
+    // Keep config:cache opt-in so runtime env injection on Wasmer Edge is never frozen empty
+    if (getenv('LARAVEL_CONFIG_CACHE') === 'true') {
+        Artisan::call('config:cache');
+    }
 }
 
 exit($status);

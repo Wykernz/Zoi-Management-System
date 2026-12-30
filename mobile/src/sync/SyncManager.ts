@@ -228,16 +228,14 @@ export class SyncManager {
     let inFlightKeys: string[] = [];
 
     try {
-      // One-time automatic self-heal retry for previously exhausted outbox items
-      const autoRetryDone = await localDb.getMeta('auto_retry_v2').catch(() => null);
-      if (autoRetryDone !== 'done') {
+      // One-time automatic self-heal retry for previously exhausted outbox items (marked done only after sync succeeds)
+      const autoRetryDone = await localDb.getMeta('auto_retry_v3').catch(() => null);
+      const shouldMarkAutoRetryDone = autoRetryDone !== 'done';
+      if (shouldMarkAutoRetryDone) {
         const currentFailed = await localDb.getFailedCount().catch(() => 0);
         if (currentFailed > 0) {
-          await localDb.setMeta('auto_retry_v2', 'done').catch(() => {});
           await localDb.retryFailed().catch(() => {});
           await this.healMissingParents().catch(() => {});
-        } else {
-          await localDb.setMeta('auto_retry_v2', 'done').catch(() => {});
         }
       }
 
@@ -272,6 +270,9 @@ export class SyncManager {
       const pullRes = await apiClient.syncPull(token, lastPulledAt);
       await localDb.applyServerChanges(pullRes.changes);
       await localDb.setMeta('last_pulled_at', pullRes.server_time);
+      if (shouldMarkAutoRetryDone) {
+        await localDb.setMeta('auto_retry_v3', 'done').catch(() => {});
+      }
 
       const [mutCount, upCount, failedCount] = await Promise.all([
         localDb.getPendingMutationCount(),
@@ -370,8 +371,9 @@ export class SyncManager {
             await localDb.patchOutboxRecordField(upload.entity, upload.record_id, upload.field, uploaded.url);
             await localDb.removeUpload(upload.id);
             uploadedAny = true;
-          } catch {
-            await localDb.recordUploadFailure(upload.id);
+          } catch (uploadErr: any) {
+            const msg = uploadErr?.message || 'Image upload failed.';
+            await localDb.recordUploadFailure(upload.id, msg);
           }
         }
       };

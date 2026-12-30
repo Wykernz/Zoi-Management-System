@@ -21,13 +21,15 @@ class ProductController extends Controller
         $category = trim((string) $request->string('category'));
         $useCursor = $request->has('cursor');
 
+        $likeOp = DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+
         if ($useCursor) {
             $cursorProducts = Product::with('variants')
-                ->when($search !== '', function ($q) use ($search) {
-                    $q->where(function ($sub) use ($search) {
-                        $sub->where('name', 'like', "%{$search}%")
-                            ->orWhere('description', 'like', "%{$search}%")
-                            ->orWhere('category', 'like', "%{$search}%");
+                ->when($search !== '', function ($q) use ($search, $likeOp) {
+                    $q->where(function ($sub) use ($search, $likeOp) {
+                        $sub->where('name', $likeOp, "%{$search}%")
+                            ->orWhere('description', $likeOp, "%{$search}%")
+                            ->orWhere('category', $likeOp, "%{$search}%");
                     });
                 })
                 ->when($category !== '' && strtolower($category) !== 'all', function ($q) use ($category) {
@@ -58,11 +60,11 @@ class ProductController extends Controller
         }
 
         $products = Product::with('variants')
-            ->when($search !== '', function ($q) use ($search) {
-                $q->where(function ($sub) use ($search) {
-                    $sub->where('name', 'like', "%{$search}%")
-                        ->orWhere('description', 'like', "%{$search}%")
-                        ->orWhere('category', 'like', "%{$search}%");
+            ->when($search !== '', function ($q) use ($search, $likeOp) {
+                $q->where(function ($sub) use ($search, $likeOp) {
+                    $sub->where('name', $likeOp, "%{$search}%")
+                        ->orWhere('description', $likeOp, "%{$search}%")
+                        ->orWhere('category', $likeOp, "%{$search}%");
                 });
             })
             ->when($category !== '' && strtolower($category) !== 'all', function ($q) use ($category) {

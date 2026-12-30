@@ -5,69 +5,106 @@ export const API_BASE_URL = (
   process.env.EXPO_PUBLIC_API_URL || 'http://127.0.0.1:8000'
 ).replace(/\/+$/, '');
 
+function createRequestId(): string {
+  return `zoi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
     public status: number,
+    public requestId?: string,
   ) {
     super(message);
     this.name = 'ApiError';
   }
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 502 || status === 503 || status === 504;
+}
+
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit & { token?: string | null; timeoutMs?: number } = {},
+  options: RequestInit & { token?: string | null; timeoutMs?: number; retries?: number } = {},
 ): Promise<T> {
-  const { token, timeoutMs = 60_000, headers, ...rest } = options;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const { token, timeoutMs = 25_000, retries, headers, ...rest } = options;
+  const method = (rest.method || 'GET').toUpperCase();
+  const maxRetries = retries ?? (method === 'GET' ? 2 : 0);
+  const requestId = createRequestId();
 
-  try {
-    const mergedHeaders: Record<string, string> = {
-      Accept: 'application/json',
-      ...(headers as Record<string, string> | undefined),
-    };
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
 
-    if (!(rest.body instanceof FormData) && !mergedHeaders['Content-Type']) {
-      mergedHeaders['Content-Type'] = 'application/json';
-    }
-
-    if (token) {
-      mergedHeaders.Authorization = `Bearer ${token}`;
-    }
-
-    const res = await fetch(`${API_BASE_URL}${path}`, {
-      ...rest,
-      headers: mergedHeaders,
-      signal: controller.signal,
-    });
-
-    const text = await res.text();
-    let json: any = null;
     try {
-      json = text ? JSON.parse(text) : null;
-    } catch {
-      json = null;
-    }
+      const mergedHeaders: Record<string, string> = {
+        Accept: 'application/json',
+        'X-Request-Id': requestId,
+        ...(headers as Record<string, string> | undefined),
+      };
 
-    if (!res.ok) {
-      const msg =
-        json?.message ||
-        (json?.errors ? Object.values(json.errors).flat().join(' ') : null) ||
-        `Request failed (${res.status})`;
-      throw new ApiError(msg, res.status);
-    }
+      if (!(rest.body instanceof FormData) && !mergedHeaders['Content-Type']) {
+        mergedHeaders['Content-Type'] = 'application/json';
+      }
 
-    return json as T;
-  } finally {
-    clearTimeout(timer);
+      if (token) {
+        mergedHeaders.Authorization = `Bearer ${token}`;
+      }
+
+      const res = await fetch(`${API_BASE_URL}${path}`, {
+        ...rest,
+        headers: mergedHeaders,
+        signal: controller.signal,
+      });
+
+      const responseRequestId = res.headers.get('X-Request-Id') || requestId;
+      const text = await res.text();
+      let json: any = null;
+      try {
+        json = text ? JSON.parse(text) : null;
+      } catch {
+        json = null;
+      }
+
+      if (!res.ok) {
+        const msg =
+          json?.message ||
+          (json?.errors ? Object.values(json.errors).flat().join(' ') : null) ||
+          `Request failed (${res.status})`;
+        const err = new ApiError(msg, res.status, responseRequestId);
+        if (attempt < maxRetries && isRetryableStatus(res.status)) {
+          lastError = err;
+          await new Promise((r) => setTimeout(r, (attempt === 0 ? 800 : 2000) + Math.floor(Math.random() * 250)));
+          continue;
+        }
+        throw err;
+      }
+
+      return json as T;
+    } catch (err: any) {
+      lastError = err;
+      const isTransient =
+        err?.name === 'AbortError' ||
+        err?.message?.includes('Network') ||
+        err?.message?.includes('Failed to fetch');
+      if (attempt < maxRetries && isTransient) {
+        await new Promise((r) => setTimeout(r, (attempt === 0 ? 800 : 2000) + Math.floor(Math.random() * 250)));
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+
+  throw lastError;
 }
 
 export const apiClient = {
   health() {
-    return apiFetch<{ status: string; timestamp: string }>('/api/health', { timeoutMs: 15_000 });
+    return apiFetch<{ status: string; timestamp: string }>('/api/health', { timeoutMs: 12_000 });
   },
 
   login(email: string, password: string) {
@@ -113,6 +150,7 @@ export const apiClient = {
       method: 'POST',
       token,
       body: form,
+      timeoutMs: 45_000,
     });
   },
 
@@ -141,6 +179,7 @@ export const apiClient = {
       method: 'POST',
       token,
       body: JSON.stringify({ mutations }),
+      timeoutMs: 45_000,
     });
   },
 
@@ -150,6 +189,6 @@ export const apiClient = {
       server_time: string;
       since: string | null;
       changes: Partial<Record<SyncEntityName, BaseRecord[]>>;
-    }>(`/api/sync/pull${query}`, { token });
+    }>(`/api/sync/pull${query}`, { token, timeoutMs: 45_000 });
   },
 };

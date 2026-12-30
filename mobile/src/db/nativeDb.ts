@@ -24,6 +24,7 @@ const DOMAIN_TABLES: SyncEntityName[] = [
 ];
 
 let sqlitePromise: Promise<SQLite.SQLiteDatabase> | null = null;
+const uploadErrors = new Map<string, string>();
 
 async function getDb(): Promise<SQLite.SQLiteDatabase> {
   if (!sqlitePromise) {
@@ -265,13 +266,14 @@ export const nativeDb: LocalDatabase = {
       ...ups.map((u) => ({
         id: u.id,
         entity: `${u.entity} image`,
-        error: 'Image upload failed after multiple retries.',
+        error: uploadErrors.get(u.id) || 'Image upload failed after multiple retries.',
       })),
     ];
   },
 
   async retryFailed(): Promise<void> {
     const db = await getDb();
+    uploadErrors.clear();
     await db.runAsync('UPDATE sync_outbox SET attempts = 0, next_retry_at = 0, last_error = NULL');
     await db.runAsync('UPDATE pending_uploads SET attempts = 0, next_retry_at = 0');
   },
@@ -445,8 +447,11 @@ export const nativeDb: LocalDatabase = {
     }
   },
 
-  async recordUploadFailure(id: string): Promise<void> {
+  async recordUploadFailure(id: string, errorMessage?: string): Promise<void> {
     const db = await getDb();
+    if (errorMessage) {
+      uploadErrors.set(id, errorMessage);
+    }
     const row = await db.getFirstAsync<{ attempts: number }>(
       'SELECT attempts FROM pending_uploads WHERE id = ?',
       [id],

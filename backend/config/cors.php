@@ -11,13 +11,12 @@ return [
     )),
 
     'allowed_origins_patterns' => [
-        '#^https://.*\.vercel\.app$#',
-        '#^https://.*\.netlify\.app$#',
+        '#^https://zoi-management-system(-[a-z0-9-]+)?\.vercel\.app$#',
     ],
 
-    'allowed_headers' => ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With', 'Idempotency-Key'],
+    'allowed_headers' => ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With', 'Idempotency-Key', 'X-Request-Id', 'If-None-Match'],
 
-    'exposed_headers' => ['Content-Length'],
+    'exposed_headers' => ['Content-Length', 'X-Request-Id', 'ETag'],
 
     'max_age' => 86400,
 
