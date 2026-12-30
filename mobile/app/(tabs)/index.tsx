@@ -170,14 +170,17 @@ export default function DashboardScreen() {
           ) : (
             recentOrders.map((order) => (
               <Pressable key={order.id} onPress={() => router.push('/(tabs)/orders')} style={styles.orderRow}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Text style={styles.orderCustomer} numberOfLines={1}>{order.customerName}</Text>
                   <View style={styles.refRow}>
-                    <Text style={styles.orderRef}>{order.order_reference}</Text>
-                    {order._pending ? <Text style={styles.pendingTag}>Pending Sync</Text> : null}
+                    <View style={styles.orderNumPill}>
+                      <Text style={styles.orderNumText}>#{order.order_reference}</Text>
+                    </View>
+                    <Text style={styles.orderMeta}>
+                      {order.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'} · {order.progress}% checklist
+                    </Text>
+                    {order._pending ? <Text style={styles.pendingTag}>Syncing</Text> : null}
                   </View>
-                  <Text style={styles.orderMeta}>
-                    {order.customerName} · {order.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'} · {order.progress}% checklist
-                  </Text>
                 </View>
                 <Text style={styles.orderTotal}>{formatMoney(order.total_amount)}</Text>
               </Pressable>
@@ -266,8 +269,17 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: 'rgba(15, 23, 42, 0.06)',
   },
-  refRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  orderRef: { fontSize: 13, fontWeight: '700', color: theme.ink },
+  refRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  orderCustomer: { fontSize: 15, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.2 },
+  orderNumPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 1.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.22)',
+  },
+  orderNumText: { fontSize: 10, fontWeight: '600', color: 'rgba(226, 232, 240, 0.72)' },
   pendingTag: {
     fontSize: 9,
     fontWeight: '700',
@@ -277,6 +289,6 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 999,
   },
-  orderMeta: { fontSize: 11, color: theme.muted, marginTop: 2 },
-  orderTotal: { fontSize: 14, fontWeight: '700', color: theme.ink },
+  orderMeta: { fontSize: 11, color: theme.muted },
+  orderTotal: { fontSize: 15, fontWeight: '700', color: '#FFFFFF' },
 });

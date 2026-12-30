@@ -23,6 +23,7 @@ import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
 import { useResponsive } from '@/utils/responsive';
+import { hapticLight, hapticMedium, hapticSuccess } from '@/utils/haptics';
 import {
   formatManilaDate,
   formatManilaDateTime,
@@ -48,6 +49,122 @@ import {
   type Product,
   type ProductVariant,
 } from '@/types/models';
+
+const STATUS_LABEL: Record<Order['status'], string> = {
+  draft: 'Draft',
+  pending: 'Pending',
+  confirmed: 'Confirmed',
+  in_progress: 'In Progress',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+};
+
+const OrderCard = React.memo(function OrderCard({
+  order,
+  orderLabel,
+  customerName,
+  steps,
+  onPress,
+}: {
+  order: Order;
+  orderLabel: string;
+  customerName: string;
+  steps: OrderFulfillmentStep[];
+  onPress: (o: Order) => void;
+}) {
+  const done = steps.filter((s) => s.is_completed).length;
+  const pct = steps.length > 0 ? Math.round((done / steps.length) * 100) : 0;
+  const isDelivery = order.fulfillment_type === 'delivery';
+  const isCompleted = order.status === 'completed' || pct === 100;
+  const isInProgress = order.status === 'in_progress' || (done > 0 && !isCompleted);
+
+  const statusToneStyle = isCompleted
+    ? styles.statusDone
+    : isInProgress
+      ? styles.statusActive
+      : order.status === 'cancelled'
+        ? styles.statusCancelled
+        : styles.statusPending;
+
+  const statusTextStyle = isCompleted
+    ? styles.statusDoneText
+    : isInProgress
+      ? styles.statusActiveText
+      : order.status === 'cancelled'
+        ? styles.statusCancelledText
+        : styles.statusPendingText;
+
+  return (
+    <Pressable
+      onPress={() => {
+        hapticLight();
+        onPress(order);
+      }}
+      style={({ pressed }) => [
+        styles.card,
+        pressed && styles.cardPressed,
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={`${customerName}, ${orderLabel}, ${formatMoney(order.total_amount)}`}
+    >
+      {/* Primary Row: Customer Name (dominant anchor) + Total */}
+      <View style={styles.cardHeader}>
+        <Text style={styles.customerName} numberOfLines={1}>
+          {customerName}
+        </Text>
+        <Text style={styles.total}>{formatMoney(order.total_amount)}</Text>
+      </View>
+
+      {/* Secondary Metadata Row: Demoted #Order tag + Fulfillment + Date + Status */}
+      <View style={styles.metaPillRow}>
+        <View style={styles.orderNumPill}>
+          <Text style={styles.orderNumText}>#{orderLabel}</Text>
+        </View>
+        <View style={styles.typePill}>
+          <Ionicons
+            name={isDelivery ? 'bicycle-outline' : 'bag-handle-outline'}
+            size={12}
+            color={theme.accent}
+          />
+          <Text style={styles.typePillText}>{isDelivery ? 'Delivery' : 'Pickup'}</Text>
+        </View>
+        <Text style={styles.dateCaption}>{formatManilaDate(order.requested_date)}</Text>
+        <View style={[styles.statusPill, statusToneStyle]}>
+          <Text style={[styles.statusPillText, statusTextStyle]}>
+            {STATUS_LABEL[order.status] ?? order.status}
+          </Text>
+        </View>
+        {order._pending ? (
+          <View style={styles.pendingPill}>
+            <Text style={styles.pending}>Syncing</Text>
+          </View>
+        ) : null}
+      </View>
+
+      {/* Native Fulfillment Progress Track */}
+      <View style={styles.progressTrack}>
+        <View
+          style={[
+            styles.progressFill,
+            {
+              width: `${pct}%`,
+              backgroundColor: isCompleted ? theme.success : theme.primary,
+            },
+          ]}
+        />
+      </View>
+
+      <View style={styles.cardFooter}>
+        <Text style={styles.progressLbl}>
+          {done}/{steps.length} steps · {pct}% complete
+        </Text>
+        <Text style={styles.paidLbl}>
+          Paid {formatMoney(order.amount_paid)}
+        </Text>
+      </View>
+    </Pressable>
+  );
+});
 
 export default function OrdersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
@@ -166,10 +283,13 @@ export default function OrdersScreen() {
     return map;
   }, [orders]);
 
-  const getOrderLabel = (order: Order | null | undefined): string => {
-    if (!order) return '';
-    return orderLabelMap.get(order.id) ?? order.order_reference;
-  };
+  const getOrderLabel = useCallback(
+    (order: Order | null | undefined): string => {
+      if (!order) return '';
+      return orderLabelMap.get(order.id) ?? order.order_reference;
+    },
+    [orderLabelMap],
+  );
 
   const selectedEntries = useMemo(() => {
     return Object.entries(selectedQtyMap)
@@ -485,6 +605,11 @@ export default function OrdersScreen() {
 
     setSelectedOrder(updatedOrder);
     setCompleteConfirm(null);
+    if (finalDone) {
+      hapticSuccess();
+    } else {
+      hapticLight();
+    }
     notifyLocalChange();
   };
 
@@ -492,6 +617,7 @@ export default function OrdersScreen() {
     const targetCompleted = !step.is_completed;
     const isFinal = step.step_key === 'delivered' || step.step_key === 'picked_up';
     if (targetCompleted && isFinal) {
+      hapticMedium();
       setCompleteConfirm({ order, step });
       return;
     }
@@ -550,6 +676,7 @@ export default function OrdersScreen() {
 
     setPayAmount('');
     setSelectedOrder(updatedOrder);
+    hapticSuccess();
     notifyLocalChange();
   };
 
@@ -570,9 +697,31 @@ export default function OrdersScreen() {
     notifyLocalChange();
   };
 
+  const activeOrdersCount = useMemo(
+    () => orders.filter((o) => o.status !== 'completed' && o.status !== 'cancelled').length,
+    [orders],
+  );
+  const pendingOrdersCount = useMemo(
+    () => orders.filter((o) => o.status === 'pending' || o.status === 'draft').length,
+    [orders],
+  );
+
   const visibleOrders = useMemo(
     () => orders.filter((o) => filterType === 'all' || o.fulfillment_type === filterType),
     [orders, filterType],
+  );
+
+  const renderOrderCard = useCallback(
+    ({ item: o }: { item: Order }) => (
+      <OrderCard
+        order={o}
+        orderLabel={getOrderLabel(o)}
+        customerName={customerMap.get(o.customer_id) ?? 'Customer'}
+        steps={stepsByOrderMap.get(o.id) ?? []}
+        onPress={setSelectedOrder}
+      />
+    ),
+    [customerMap, getOrderLabel, stepsByOrderMap],
   );
 
   const selectedSteps = selectedOrder
@@ -583,22 +732,26 @@ export default function OrdersScreen() {
   const selectedItems = selectedOrder
     ? allItems.filter((i) => i.order_id === selectedOrder.id)
     : [];
+  const selectedCustomerName = selectedOrder
+    ? customerMap.get(selectedOrder.customer_id) ?? 'Customer'
+    : 'Customer';
 
   return (
     <LiquidBackdrop>
       <SafeAreaView style={styles.safe} edges={['top']}>
         <ScreenHeader
           title="Orders"
-          subtitle="Delivery & Customer Pickup checklists"
+          subtitle={`${activeOrdersCount} active · ${pendingOrdersCount} pending`}
           right={
             <Pressable
               onPress={() => {
+                hapticLight();
                 setCustomerId('');
                 setCustomerNameInput('');
                 setSelectedQtyMap({});
                 setCreateOpen(true);
               }}
-              style={styles.addBtn}
+              style={({ pressed }) => [styles.addBtn, pressed && { opacity: 0.85, transform: [{ scale: 0.96 }] }]}
               accessibilityRole="button"
               accessibilityLabel="New order"
             >
@@ -608,9 +761,9 @@ export default function OrdersScreen() {
           }
         />
 
-        {/* Method Filter Tabs */}
+        {/* Post-create success banner */}
         {lastCreatedLabel ? (
-          <View style={styles.successWrap}>
+          <View style={[styles.successWrap, contentStyle]}>
             <View style={styles.successBanner}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.successTitle}>Created {lastCreatedLabel}</Text>
@@ -620,6 +773,7 @@ export default function OrdersScreen() {
                 label="+ Add New"
                 compact
                 onPress={() => {
+                  hapticLight();
                   setLastCreatedLabel(null);
                   setCustomerId('');
                   setCustomerNameInput('');
@@ -637,23 +791,35 @@ export default function OrdersScreen() {
           </View>
         ) : null}
 
-        <View style={[styles.tabsRow, contentStyle]}>
-          {(['all', 'delivery', 'pickup'] as const).map((tab) => (
-            <Pressable
-              key={tab}
-              onPress={() => setFilterType(tab)}
-              style={[styles.tabChip, filterType === tab && styles.tabChipActive]}
-            >
-              <Text style={[styles.tabText, filterType === tab && styles.tabTextActive]}>
-                {tab === 'all' ? 'All' : tab === 'delivery' ? 'Delivery' : 'Pickup'}
-              </Text>
-            </Pressable>
-          ))}
+        {/* Native iOS-style Segmented Control */}
+        <View style={[styles.segmentedWrap, contentStyle]}>
+          <View style={styles.segmentedTrack}>
+            {(['all', 'delivery', 'pickup'] as const).map((tab) => {
+              const active = filterType === tab;
+              return (
+                <Pressable
+                  key={tab}
+                  onPress={() => {
+                    hapticLight();
+                    setFilterType(tab);
+                  }}
+                  style={[styles.segment, active && styles.segmentActive]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                >
+                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
+                    {tab === 'all' ? 'All' : tab === 'delivery' ? 'Delivery' : 'Pickup'}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
         </View>
 
         <FlatList
           data={visibleOrders}
           keyExtractor={(item) => item.id}
+          renderItem={renderOrderCard}
           initialNumToRender={10}
           maxToRenderPerBatch={8}
           windowSize={5}
@@ -670,42 +836,15 @@ export default function OrdersScreen() {
             loading ? (
               <SkeletonCard count={4} />
             ) : (
-              <Text style={styles.empty}>No orders yet. Tap + New to create one offline.</Text>
+              <View style={styles.emptyWrap}>
+                <Ionicons name="receipt-outline" size={34} color={theme.muted} />
+                <Text style={styles.empty}>No orders yet. Tap + New to create one offline.</Text>
+              </View>
             )
           }
-          renderItem={({ item: o }) => {
-            const steps = stepsByOrderMap.get(o.id) ?? [];
-            const done = steps.filter((s) => s.is_completed).length;
-            const pct = steps.length > 0 ? Math.round((done / steps.length) * 100) : 0;
-            return (
-              <Pressable onPress={() => setSelectedOrder(o)} style={styles.card}>
-                <View style={styles.rowBetween}>
-                  <View style={styles.rowGap}>
-                    <Text style={styles.ref}>{getOrderLabel(o)}</Text>
-                    {o._pending ? <Text style={styles.pending}>Pending</Text> : null}
-                  </View>
-                  <Text style={styles.total}>{formatMoney(o.total_amount)}</Text>
-                </View>
-                <Text style={styles.meta}>
-                  {customerMap.get(o.customer_id) ?? 'Customer'} · {o.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'} · {formatManilaDate(o.requested_date)}
-                </Text>
-                <View style={styles.progressTrack}>
-                  <View
-                    style={[
-                      styles.progressFill,
-                      { width: `${pct}%`, backgroundColor: pct === 100 ? theme.success : theme.primary },
-                    ]}
-                  />
-                </View>
-                <Text style={styles.progressLbl}>
-                  Checklist {pct}% ({done}/{steps.length}) · Paid {formatMoney(o.amount_paid)} · {o.status}
-                </Text>
-              </Pressable>
-            );
-          }}
         />
 
-        {/* Order Detail & Interactive 6-Step Checklist Modal */}
+        {/* Native Bottom-Sheet Order Detail & Interactive 6-Step Fulfillment Checklist */}
         <Modal
           visible={Boolean(selectedOrder)}
           transparent
@@ -714,13 +853,21 @@ export default function OrdersScreen() {
         >
           <KeyboardAvoidingView
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-            style={styles.modalBg}
+            style={styles.sheetOverlay}
           >
-            <ScrollView contentContainerStyle={styles.modalScroll} keyboardShouldPersistTaps="handled">
-              {selectedOrder ? (
-                <View style={styles.modalCard}>
+            <Pressable style={styles.sheetBackdropTap} onPress={() => setSelectedOrder(null)} />
+            {selectedOrder ? (
+              <View style={styles.sheetCard}>
+                <View style={styles.grabHandle} />
+                <ScrollView
+                  showsVerticalScrollIndicator={false}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={styles.sheetContent}
+                >
                   <View style={styles.rowBetween}>
-                    <Text style={styles.modalTitle}>{getOrderLabel(selectedOrder)}</Text>
+                    <Text style={styles.sheetCustomerTitle} numberOfLines={2}>
+                      {selectedCustomerName}
+                    </Text>
                     <View style={styles.rowGap}>
                       <AppButton
                         icon="create-outline"
@@ -743,50 +890,93 @@ export default function OrdersScreen() {
                       />
                     </View>
                   </View>
-                  <Text style={styles.meta}>
-                    {customerMap.get(selectedOrder.customer_id) ?? 'Customer'} · {selectedOrder.fulfillment_type.toUpperCase()} · {selectedOrder.status.toUpperCase()}
-                  </Text>
+
+                  <View style={styles.metaPillRow}>
+                    <View style={styles.orderNumPill}>
+                      <Text style={styles.orderNumText}>#{getOrderLabel(selectedOrder)}</Text>
+                    </View>
+                    <View style={styles.typePill}>
+                      <Ionicons
+                        name={selectedOrder.fulfillment_type === 'delivery' ? 'bicycle-outline' : 'bag-handle-outline'}
+                        size={12}
+                        color={theme.accent}
+                      />
+                      <Text style={styles.typePillText}>
+                        {selectedOrder.fulfillment_type === 'delivery' ? 'Delivery' : 'Pickup'}
+                      </Text>
+                    </View>
+                    <View style={styles.statusPill}>
+                      <Text style={styles.statusPillText}>
+                        {STATUS_LABEL[selectedOrder.status] ?? selectedOrder.status}
+                      </Text>
+                    </View>
+                  </View>
+
                   <Text style={styles.meta}>
                     Requested: {formatManilaDate(selectedOrder.requested_date)}
-                    {selectedOrder.recipient_phone ? ` · Phone: ${selectedOrder.recipient_phone}` : ''}
+                    {selectedOrder.recipient_phone ? ` · ${selectedOrder.recipient_phone}` : ''}
                   </Text>
                   <Text style={styles.timestampMeta}>
-                    Created: {formatManilaDateTime(selectedOrder.created_at)} · Updated: {formatManilaDateTime(selectedOrder.updated_at)}
+                    Created {formatManilaDateTime(selectedOrder.created_at)} · Updated {formatManilaDateTime(selectedOrder.updated_at)}
                   </Text>
 
                   {/* Items */}
                   <View style={styles.sectionBox}>
-                    <Text style={styles.sectionLbl}>Items</Text>
+                    <Text style={styles.sectionLbl}>Order Items</Text>
                     {selectedItems.map((item) => (
-                      <Text key={item.id} style={styles.itemLine}>
-                        {item.quantity}× {item.product_name_snapshot} ({item.variant_name_snapshot}) — {formatMoney(item.line_total)}
-                      </Text>
+                      <View key={item.id} style={styles.rowBetween}>
+                        <Text style={styles.itemLine}>
+                          {item.quantity}× {item.product_name_snapshot} ({item.variant_name_snapshot})
+                        </Text>
+                        <Text style={[styles.itemLine, { fontWeight: '700' }]}>
+                          {formatMoney(item.line_total)}
+                        </Text>
+                      </View>
                     ))}
-                    <Text style={styles.balanceLine}>
-                      Total: {formatMoney(selectedOrder.total_amount)} · Paid: {formatMoney(selectedOrder.amount_paid)}
-                    </Text>
+                    <View style={styles.balanceDivider} />
+                    <View style={styles.rowBetween}>
+                      <Text style={styles.balanceLine}>Total {formatMoney(selectedOrder.total_amount)}</Text>
+                      <Text style={styles.paidLbl}>Paid {formatMoney(selectedOrder.amount_paid)}</Text>
+                    </View>
                   </View>
 
-                  {/* Checklist */}
+                  {/* Interactive Fulfillment Checklist */}
                   <Text style={styles.sectionLbl}>
-                    {selectedOrder.fulfillment_type === 'delivery' ? 'Delivery Checklist' : 'Customer Pickup Checklist'}
+                    {selectedOrder.fulfillment_type === 'delivery'
+                      ? 'Delivery Fulfillment Checklist'
+                      : 'Pickup Fulfillment Checklist'}
                   </Text>
-                  {selectedSteps.map((step) => (
-                    <Pressable
-                      key={step.id}
-                      onPress={() => toggleStep(selectedOrder, step)}
-                      style={[styles.stepRow, step.is_completed && styles.stepRowDone]}
-                    >
-                      <Ionicons
-                        name={step.is_completed ? 'checkbox' : 'square-outline'}
-                        size={22}
-                        color={step.is_completed ? theme.primary : theme.muted}
-                      />
-                      <Text style={[styles.stepText, step.is_completed && styles.stepTextDone]}>
-                        {step.label}
-                      </Text>
-                    </Pressable>
-                  ))}
+                  <View style={{ gap: 8 }}>
+                    {selectedSteps.map((step) => (
+                      <Pressable
+                        key={step.id}
+                        onPress={() => toggleStep(selectedOrder, step)}
+                        style={({ pressed }) => [
+                          styles.stepRow,
+                          step.is_completed && styles.stepRowDone,
+                          pressed && { opacity: 0.88, transform: [{ scale: 0.99 }] },
+                        ]}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: step.is_completed }}
+                      >
+                        <Ionicons
+                          name={step.is_completed ? 'checkmark-circle' : 'ellipse-outline'}
+                          size={24}
+                          color={step.is_completed ? theme.success : theme.muted}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.stepText, step.is_completed && styles.stepTextDone]}>
+                            {step.label}
+                          </Text>
+                          {step.is_completed && step.completed_at ? (
+                            <Text style={styles.stepTime}>
+                              Completed {formatManilaDateTime(step.completed_at)}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
 
                   {/* Quick Payment */}
                   {Number(selectedOrder.total_amount) - Number(selectedOrder.amount_paid) > 0 ? (
@@ -802,9 +992,9 @@ export default function OrdersScreen() {
                       <AppButton label="Pay" onPress={() => recordPayment(selectedOrder)} />
                     </View>
                   ) : null}
-                </View>
-              ) : null}
-            </ScrollView>
+                </ScrollView>
+              </View>
+            ) : null}
           </KeyboardAvoidingView>
         </Modal>
 
@@ -1114,8 +1304,28 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
   addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
-  tabsRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4 },
-  successWrap: { paddingHorizontal: 16, paddingBottom: 4 },
+  segmentedWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6 },
+  segmentedTrack: {
+    flexDirection: 'row',
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    borderRadius: 14,
+    padding: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(191, 219, 254, 0.16)',
+  },
+  segment: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  segmentActive: {
+    backgroundColor: theme.primary,
+  },
+  segmentText: { fontSize: 13, fontWeight: '600', color: 'rgba(226, 232, 240, 0.72)' },
+  segmentTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  successWrap: { paddingHorizontal: 16, paddingBottom: 6 },
   successBanner: {
     ...glassCard,
     flexDirection: 'row',
@@ -1133,31 +1343,113 @@ const styles = StyleSheet.create({
   tabText: { fontSize: 12, fontWeight: '600', color: theme.muted },
   tabTextActive: { color: '#FFFFFF' },
   body: { padding: 16, gap: 12, paddingBottom: 108 },
-  empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },
-  card: { ...glassCard, padding: 16, gap: 6, marginBottom: 10 },
+  emptyWrap: { alignItems: 'center', justifyContent: 'center', marginTop: 48, gap: 10 },
+  empty: { textAlign: 'center', color: theme.muted, fontSize: 13 },
+  card: { ...glassCard, padding: 16, gap: 9, marginBottom: 10 },
+  cardPressed: { opacity: 0.92, transform: [{ scale: 0.985 }] },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 12 },
+  customerName: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.35,
+  },
+  total: { fontSize: 17, fontWeight: '700', color: '#FFFFFF', letterSpacing: -0.3 },
+  metaPillRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 },
+  orderNumPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(148, 163, 184, 0.22)',
+  },
+  orderNumText: { fontSize: 11, fontWeight: '600', color: 'rgba(226, 232, 240, 0.72)' },
+  typePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(59, 130, 246, 0.16)',
+  },
+  typePillText: { fontSize: 11, fontWeight: '600', color: '#BFDBFE' },
+  dateCaption: { fontSize: 11, fontWeight: '500', color: theme.muted },
+  statusPill: {
+    paddingHorizontal: 8,
+    paddingVertical: 2.5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.16)',
+  },
+  statusPillText: { fontSize: 10, fontWeight: '700', color: theme.ink, textTransform: 'uppercase', letterSpacing: 0.3 },
+  statusPending: { backgroundColor: 'rgba(251, 191, 36, 0.16)' },
+  statusPendingText: { color: '#FCD34D' },
+  statusActive: { backgroundColor: 'rgba(59, 130, 246, 0.22)' },
+  statusActiveText: { color: '#93C5FD' },
+  statusDone: { backgroundColor: 'rgba(34, 197, 94, 0.2)' },
+  statusDoneText: { color: '#86EFAC' },
+  statusCancelled: { backgroundColor: 'rgba(239, 68, 68, 0.2)' },
+  statusCancelledText: { color: '#FCA5A5' },
+  pendingPill: {
+    backgroundColor: theme.warningSoft,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  pending: { fontSize: 10, fontWeight: '700', color: theme.warning },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   rowGap: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  ref: { fontSize: 15, fontWeight: '700', color: theme.ink, letterSpacing: -0.2 },
-  pending: { fontSize: 9, fontWeight: '700', color: theme.warning, backgroundColor: theme.warningSoft, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 999 },
-  total: { fontSize: 16, fontWeight: '700', color: theme.ink, letterSpacing: -0.3 },
+  cardFooter: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
   meta: { fontSize: 12, color: theme.muted },
   timestampMeta: { fontSize: 10, color: theme.muted },
-  progressTrack: { height: 7, borderRadius: 999, backgroundColor: 'rgba(15, 23, 42, 0.08)', overflow: 'hidden', marginTop: 4 },
+  progressTrack: { height: 7, borderRadius: 999, backgroundColor: 'rgba(191, 219, 254, 0.14)', overflow: 'hidden', marginTop: 2 },
   progressFill: { height: '100%', borderRadius: 999 },
-  progressLbl: { fontSize: 11, color: theme.muted },
+  progressLbl: { fontSize: 11, fontWeight: '600', color: 'rgba(226, 232, 240, 0.78)' },
+  paidLbl: { fontSize: 11, fontWeight: '600', color: theme.accent },
+  sheetOverlay: { flex: 1, backgroundColor: 'rgba(2, 6, 23, 0.56)', justifyContent: 'flex-end' },
+  sheetBackdropTap: { flex: 1 },
+  sheetCard: {
+    backgroundColor: 'rgba(11, 18, 34, 0.96)',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
+    borderTopWidth: 1,
+    borderColor: 'rgba(191, 219, 254, 0.22)',
+    maxHeight: '90%',
+    paddingTop: 10,
+  },
+  grabHandle: {
+    alignSelf: 'center',
+    width: 40,
+    height: 4,
+    borderRadius: 999,
+    backgroundColor: 'rgba(148, 163, 184, 0.42)',
+    marginBottom: 10,
+  },
+  sheetContent: { paddingHorizontal: 20, paddingBottom: 34, gap: 10 },
+  sheetCustomerTitle: {
+    flex: 1,
+    fontSize: 22,
+    fontWeight: '700',
+    color: '#FFFFFF',
+    letterSpacing: -0.4,
+  },
   modalBg: { flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.45)', justifyContent: 'center' },
   modalScroll: { padding: 16, justifyContent: 'center', flexGrow: 1 },
   modalCard: { ...glassModal, padding: 22, gap: 10 },
   pickerCard: { margin: 14, maxHeight: '90%' },
   modalTitle: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.3 },
-  sectionBox: { backgroundColor: 'rgba(30, 58, 138, 0.22)', borderRadius: 16, padding: 12, gap: 4, borderWidth: 1, borderColor: 'rgba(191, 219, 254, 0.14)' },
-  sectionLbl: { fontSize: 12, fontWeight: '600', color: theme.ink, marginTop: 4 },
-  itemLine: { fontSize: 12, color: theme.ink },
-  balanceLine: { fontSize: 12, fontWeight: '700', color: theme.ink, marginTop: 4 },
-  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(191, 219, 254, 0.16)', backgroundColor: 'rgba(16, 24, 42, 0.56)', minHeight: 48 },
-  stepRowDone: { backgroundColor: 'rgba(37, 99, 235, 0.24)', borderColor: 'rgba(96, 165, 250, 0.42)' },
-  stepText: { fontSize: 13, fontWeight: '600', color: theme.ink, flex: 1 },
-  stepTextDone: { color: theme.muted, textDecorationLine: 'line-through' },
+  sectionBox: { backgroundColor: 'rgba(30, 58, 138, 0.22)', borderRadius: 16, padding: 14, gap: 6, borderWidth: 1, borderColor: 'rgba(191, 219, 254, 0.14)' },
+  balanceDivider: { height: 1, backgroundColor: 'rgba(191, 219, 254, 0.14)', marginVertical: 4 },
+  sectionLbl: { fontSize: 12, fontWeight: '700', color: 'rgba(226, 232, 240, 0.85)', textTransform: 'uppercase', letterSpacing: 0.4, marginTop: 4 },
+  itemLine: { fontSize: 13, color: theme.ink },
+  balanceLine: { fontSize: 13, fontWeight: '700', color: '#FFFFFF' },
+  stepRow: { flexDirection: 'row', alignItems: 'center', gap: 12, padding: 14, borderRadius: 16, borderWidth: 1, borderColor: 'rgba(191, 219, 254, 0.16)', backgroundColor: 'rgba(16, 24, 42, 0.62)', minHeight: 52 },
+  stepRowDone: { backgroundColor: 'rgba(20, 83, 45, 0.34)', borderColor: 'rgba(74, 222, 128, 0.42)' },
+  stepText: { fontSize: 14, fontWeight: '600', color: theme.ink },
+  stepTextDone: { color: 'rgba(226, 232, 240, 0.72)', textDecorationLine: 'line-through' },
+  stepTime: { fontSize: 10, color: '#86EFAC', marginTop: 2 },
   payRow: { flexDirection: 'row', gap: 8, marginTop: 6, alignItems: 'center' },
   selectChip: { ...glassPill, paddingHorizontal: 13, paddingVertical: 8 },
   selectChipActive: { ...glassPillActive },

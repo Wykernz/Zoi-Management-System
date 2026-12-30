@@ -39,8 +39,24 @@ class SyncService
     ];
 
     /**
-     * Apply a batch of offline outbox mutations with batched idempotency checks,
-     * pre-loaded entity lookups, single-transaction happy path, and Last-Write-Wins (LWW).
+     * Order-scoped entities grouped into an isolated per-order DB::transaction() bundle.
+     *
+     * @var array<string, int>
+     */
+    private const ORDER_BUNDLE_PRIORITY = [
+        'orders' => 1,
+        'order_items' => 2,
+        'order_fulfillment_steps' => 3,
+        'payments' => 4,
+    ];
+
+    /**
+     * Apply a batch of offline outbox mutations with:
+     * - Batched idempotency checks & entity preloading
+     * - Collision-safe order_reference auto-resolution (prevents PostgreSQL 23505)
+     * - Per-order atomic DB::transaction() bundles (prevents PostgreSQL 25P02 & 23503)
+     * - Parent-failure short-circuiting so child rows are skipped cleanly if parent fails
+     * - Safe for Supabase PgBouncer Transaction Mode (port 6543)
      *
      * @param  list<array<string, mixed>>  $mutations
      * @return array{server_time: string, results: list<array<string, mixed>>}
@@ -67,9 +83,9 @@ class SyncService
             ? collect()
             : IdempotencyKey::whereIn('key', array_keys($allKeys))->get()->keyBy('key');
 
-        // 2. Partition mutations & collect IDs per entity for batch preloading
+        // 2. Collect valid UUIDs per entity for batch preloading
         $idsByEntity = [];
-        $needsOrderRef = false;
+        $hasOrderMutations = false;
 
         foreach ($mutations as $m) {
             $key = trim((string) ($m['idempotency_key'] ?? ''));
@@ -81,14 +97,13 @@ class SyncService
             $recordId = (string) ($m['id'] ?? ($m['data']['id'] ?? ''));
             if (isset(self::ENTITIES[$entity]) && in_array($action, ['create', 'update', 'delete'], true) && Str::isUuid($recordId)) {
                 $idsByEntity[$entity][$recordId] = true;
-                $data = is_array($m['data'] ?? null) ? $m['data'] : [];
-                if ($entity === 'orders' && $action !== 'delete' && empty($data['order_reference'])) {
-                    $needsOrderRef = true;
+                if ($entity === 'orders' && $action !== 'delete') {
+                    $hasOrderMutations = true;
                 }
             }
         }
 
-        // 3. Batch-preload existing records (1 query per entity type instead of 1 per mutation)
+        // 3. Batch-preload existing records (1 query per entity type)
         /** @var array<string, array<string, Model>> $recordCache */
         $recordCache = [];
         foreach ($idsByEntity as $entity => $idSet) {
@@ -99,36 +114,325 @@ class SyncService
             }
         }
 
-        // Pre-compute next sequential order reference counter once if needed
-        $nextOrderNum = $needsOrderRef ? $this->computeNextOrderNumber() : 0;
-
-        // 4. Execute batch inside a single transaction (fast path); fall back to isolated per-item on DB error
-        try {
-            $batchResult = DB::transaction(function () use ($mutations, $actor, $existingKeys, &$recordCache, &$nextOrderNum) {
-                return $this->processBatch($mutations, $actor, $existingKeys, $recordCache, $nextOrderNum, false);
-            });
-        } catch (Throwable) {
-            // Isolated fallback so one invalid FK/constraint row never blocks valid mutations
-            $recordCache = [];
-            foreach ($idsByEntity as $entity => $idSet) {
-                $modelClass = self::ENTITIES[$entity];
-                $loaded = $modelClass::withTrashed()->whereIn('id', array_keys($idSet))->get();
-                foreach ($loaded as $model) {
-                    $recordCache[$entity][(string) $model->getKey()] = $model;
+        // 4. Pre-load existing order_reference -> id map once if any order mutations are present
+        /** @var array<string, string> $usedOrderRefs lowercase ref => order UUID */
+        $usedOrderRefs = [];
+        $nextOrderNum = 1;
+        if ($hasOrderMutations) {
+            $existingRefs = Order::withTrashed()->pluck('id', 'order_reference');
+            $nextOrderNum = $existingRefs->count() + 1;
+            foreach ($existingRefs as $ref => $id) {
+                $refStr = (string) $ref;
+                $usedOrderRefs[strtolower($refStr)] = (string) $id;
+                if (preg_match('/^Order\s+(\d+)$/i', $refStr, $m)) {
+                    $nextOrderNum = max($nextOrderNum, ((int) $m[1]) + 1);
                 }
             }
-            $nextOrderNum = $needsOrderRef ? $this->computeNextOrderNumber() : 0;
-            $batchResult = $this->processBatch($mutations, $actor, $existingKeys, $recordCache, $nextOrderNum, true);
         }
 
-        // 5. Batch-insert new idempotency keys in ONE query
-        if ($batchResult['keys_to_insert'] !== []) {
-            IdempotencyKey::insertOrIgnore($batchResult['keys_to_insert']);
+        // 5. Partition into: (a) immediate validation/duplicate results, (b) non-order mutations, (c) per-order bundles
+        /** @var array<int, array<string, mixed>> $resultsByIndex */
+        $resultsByIndex = [];
+        /** @var list<array<string, mixed>> $keysToInsert */
+        $keysToInsert = [];
+        /** @var array<string, array<string, mixed>> $seenInBatch */
+        $seenInBatch = [];
+        /** @var array<string, array<string, true>> $failedParentIds */
+        $failedParentIds = [
+            'customers' => [],
+            'products' => [],
+            'orders' => [],
+        ];
+
+        $nowTimestamp = now()->format('Y-m-d H:i:s');
+
+        /** @var list<array{index: int, item: array<string, mixed>}> $nonOrderItems */
+        $nonOrderItems = [];
+        /** @var array<string, list<array{index: int, priority: int, item: array<string, mixed>}>> $orderBundles */
+        $orderBundles = [];
+
+        foreach ($mutations as $index => $mutation) {
+            $idempotencyKey = trim((string) ($mutation['idempotency_key'] ?? ''));
+            $entity = (string) ($mutation['entity'] ?? '');
+            $action = strtolower((string) ($mutation['action'] ?? ''));
+            $recordId = (string) ($mutation['id'] ?? ($mutation['data']['id'] ?? ''));
+            $data = is_array($mutation['data'] ?? null) ? $mutation['data'] : [];
+
+            if ($idempotencyKey === '') {
+                $resultsByIndex[$index] = [
+                    'idempotency_key' => null,
+                    'entity' => $entity,
+                    'id' => $recordId,
+                    'status' => 'rejected',
+                    'message' => 'Missing idempotency_key.',
+                ];
+
+                continue;
+            }
+
+            if ($existingKeys->has($idempotencyKey)) {
+                $resultsByIndex[$index] = array_merge($existingKeys->get($idempotencyKey)->response_body, [
+                    'status' => 'duplicate',
+                ]);
+
+                continue;
+            }
+
+            if (isset($seenInBatch[$idempotencyKey])) {
+                $resultsByIndex[$index] = array_merge($seenInBatch[$idempotencyKey], [
+                    'status' => 'duplicate',
+                ]);
+
+                continue;
+            }
+
+            if (! isset(self::ENTITIES[$entity])) {
+                $res = [
+                    'idempotency_key' => $idempotencyKey,
+                    'entity' => $entity,
+                    'id' => $recordId,
+                    'status' => 'rejected',
+                    'message' => "Unsupported entity '{$entity}'.",
+                ];
+                $resultsByIndex[$index] = $res;
+                $seenInBatch[$idempotencyKey] = $res;
+                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $res, 422, $nowTimestamp);
+
+                continue;
+            }
+
+            if (! in_array($action, ['create', 'update', 'delete'], true)) {
+                $res = [
+                    'idempotency_key' => $idempotencyKey,
+                    'entity' => $entity,
+                    'id' => $recordId,
+                    'status' => 'rejected',
+                    'message' => "Unsupported action '{$action}'.",
+                ];
+                $resultsByIndex[$index] = $res;
+                $seenInBatch[$idempotencyKey] = $res;
+                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $res, 422, $nowTimestamp);
+
+                continue;
+            }
+
+            if ($recordId === '' || ! Str::isUuid($recordId)) {
+                $res = [
+                    'idempotency_key' => $idempotencyKey,
+                    'entity' => $entity,
+                    'id' => $recordId,
+                    'status' => 'rejected',
+                    'message' => 'A valid client-generated UUID id is required.',
+                ];
+                $resultsByIndex[$index] = $res;
+                $seenInBatch[$idempotencyKey] = $res;
+                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $res, 422, $nowTimestamp);
+
+                continue;
+            }
+
+            $normalized = [
+                'idempotency_key' => $idempotencyKey,
+                'entity' => $entity,
+                'action' => $action,
+                'id' => $recordId,
+                'data' => $data,
+                'client_updated_at' => isset($mutation['updated_at'])
+                    ? Carbon::parse($mutation['updated_at'])->utc()
+                    : (isset($data['updated_at']) ? Carbon::parse($data['updated_at'])->utc() : now()->utc()),
+            ];
+
+            if (isset(self::ORDER_BUNDLE_PRIORITY[$entity])) {
+                $bundleOrderId = $entity === 'orders'
+                    ? $recordId
+                    : (string) ($data['order_id'] ?? ($recordCache[$entity][$recordId]?->getAttribute('order_id') ?? $recordId));
+
+                $orderBundles[$bundleOrderId][] = [
+                    'index' => $index,
+                    'priority' => self::ORDER_BUNDLE_PRIORITY[$entity],
+                    'item' => $normalized,
+                ];
+            } else {
+                $nonOrderItems[] = ['index' => $index, 'item' => $normalized];
+            }
         }
+
+        // 6. Execute non-order entities first (customers, products, variants, expenses, inventory)
+        //    Each runs in its own isolated transaction so one error never poisons the rest (no 25P02).
+        foreach ($nonOrderItems as $entry) {
+            $idx = $entry['index'];
+            $item = $entry['item'];
+            $entity = $item['entity'];
+
+            // Skip product_variants if parent product failed
+            if ($entity === 'product_variants') {
+                $parentProductId = (string) ($item['data']['product_id'] ?? '');
+                if ($parentProductId !== '' && isset($failedParentIds['products'][$parentProductId])) {
+                    $resultsByIndex[$idx] = [
+                        'idempotency_key' => $item['idempotency_key'],
+                        'entity' => $entity,
+                        'id' => $item['id'],
+                        'status' => 'rejected',
+                        'message' => 'Skipped because parent product failed to sync.',
+                    ];
+
+                    continue;
+                }
+            }
+
+            try {
+                $res = DB::transaction(function () use ($item, $actor, &$recordCache, &$usedOrderRefs, &$nextOrderNum) {
+                    $paymentIds = [];
+
+                    return $this->applyMutation(
+                        $item['entity'],
+                        self::ENTITIES[$item['entity']],
+                        $item['action'],
+                        $item['id'],
+                        $item['data'],
+                        $item['client_updated_at'],
+                        $actor,
+                        $item['idempotency_key'],
+                        $recordCache,
+                        $usedOrderRefs,
+                        $nextOrderNum,
+                        $paymentIds
+                    );
+                });
+
+                $resultsByIndex[$idx] = $res;
+                $seenInBatch[$item['idempotency_key']] = $res;
+                $keysToInsert[] = $this->buildKeyRow($item['idempotency_key'], $actor, $res, 200, $nowTimestamp);
+            } catch (Throwable $e) {
+                if (isset($failedParentIds[$entity])) {
+                    $failedParentIds[$entity][$item['id']] = true;
+                }
+                $resultsByIndex[$idx] = [
+                    'idempotency_key' => $item['idempotency_key'],
+                    'entity' => $entity,
+                    'id' => $item['id'],
+                    'status' => 'rejected',
+                    'message' => $this->sanitizeExceptionMessage($e),
+                ];
+            }
+        }
+
+        // 7. Execute each Order Bundle (orders -> order_items -> order_fulfillment_steps -> payments)
+        //    in its own isolated atomic DB::transaction() so one bad order never aborts other orders (no 25P02)
+        //    and child rows are skipped cleanly when their parent fails (no 23503).
+        foreach ($orderBundles as $bundleOrderId => $bundleEntries) {
+            usort($bundleEntries, fn ($a, $b) => $a['priority'] <=> $b['priority'] ?: $a['index'] <=> $b['index']);
+
+            // Short-circuit if the parent customer failed earlier in this push
+            $orderEntry = null;
+            foreach ($bundleEntries as $be) {
+                if ($be['item']['entity'] === 'orders') {
+                    $orderEntry = $be;
+                    break;
+                }
+            }
+
+            if ($orderEntry !== null) {
+                $customerId = (string) ($orderEntry['item']['data']['customer_id'] ?? '');
+                if ($customerId !== '' && isset($failedParentIds['customers'][$customerId])) {
+                    $failedParentIds['orders'][$bundleOrderId] = true;
+                    foreach ($bundleEntries as $be) {
+                        $resultsByIndex[$be['index']] = [
+                            'idempotency_key' => $be['item']['idempotency_key'],
+                            'entity' => $be['item']['entity'],
+                            'id' => $be['item']['id'],
+                            'status' => 'rejected',
+                            'message' => 'Skipped because parent customer failed to sync.',
+                        ];
+                    }
+
+                    continue;
+                }
+            }
+
+            // Snapshot caches so a rolled-back bundle does not pollute in-memory state
+            $bundleUsedRefsSnapshot = $usedOrderRefs;
+            $bundleNextNumSnapshot = $nextOrderNum;
+
+            try {
+                $bundleResults = DB::transaction(function () use (
+                    $bundleEntries,
+                    $actor,
+                    &$recordCache,
+                    &$usedOrderRefs,
+                    &$nextOrderNum
+                ) {
+                    $localResults = [];
+                    $paymentOrderIds = [];
+
+                    foreach ($bundleEntries as $be) {
+                        $item = $be['item'];
+                        $res = $this->applyMutation(
+                            $item['entity'],
+                            self::ENTITIES[$item['entity']],
+                            $item['action'],
+                            $item['id'],
+                            $item['data'],
+                            $item['client_updated_at'],
+                            $actor,
+                            $item['idempotency_key'],
+                            $recordCache,
+                            $usedOrderRefs,
+                            $nextOrderNum,
+                            $paymentOrderIds
+                        );
+                        $localResults[$be['index']] = [
+                            'item' => $item,
+                            'result' => $res,
+                        ];
+                    }
+
+                    foreach (array_keys($paymentOrderIds) as $oid) {
+                        $this->recalculateOrderPayment((string) $oid);
+                    }
+
+                    return $localResults;
+                });
+
+                foreach ($bundleResults as $idx => $pair) {
+                    $resultsByIndex[$idx] = $pair['result'];
+                    $seenInBatch[$pair['item']['idempotency_key']] = $pair['result'];
+                    $keysToInsert[] = $this->buildKeyRow($pair['item']['idempotency_key'], $actor, $pair['result'], 200, $nowTimestamp);
+                }
+            } catch (Throwable $e) {
+                // Rollback occurred cleanly for ONLY this order bundle; restore in-memory snapshots
+                $usedOrderRefs = $bundleUsedRefsSnapshot;
+                $nextOrderNum = $bundleNextNumSnapshot;
+                $failedParentIds['orders'][$bundleOrderId] = true;
+                $reason = $this->sanitizeExceptionMessage($e);
+
+                foreach ($bundleEntries as $be) {
+                    $item = $be['item'];
+                    unset($recordCache[$item['entity']][$item['id']]);
+                    $isChild = $item['entity'] !== 'orders';
+                    $resultsByIndex[$be['index']] = [
+                        'idempotency_key' => $item['idempotency_key'],
+                        'entity' => $item['entity'],
+                        'id' => $item['id'],
+                        'status' => 'rejected',
+                        'message' => $isChild
+                            ? "Skipped because parent order bundle failed: {$reason}"
+                            : $reason,
+                    ];
+                }
+            }
+        }
+
+        // 8. Batch-insert idempotency keys for accepted/validation results in ONE query
+        if ($keysToInsert !== []) {
+            IdempotencyKey::insertOrIgnore($keysToInsert);
+        }
+
+        ksort($resultsByIndex);
 
         return [
             'server_time' => now()->toIso8601ZuluString(),
-            'results' => $batchResult['results'],
+            'results' => array_values($resultsByIndex),
         ];
     }
 
@@ -182,173 +486,10 @@ class SyncService
     }
 
     /**
-     * @param  list<array<string, mixed>>  $mutations
-     * @param  \Illuminate\Support\Collection<string, IdempotencyKey>  $existingKeys
-     * @param  array<string, array<string, Model>>  $recordCache
-     * @return array{results: list<array<string, mixed>>, keys_to_insert: list<array<string, mixed>>}
-     */
-    private function processBatch(
-        array $mutations,
-        User $actor,
-        $existingKeys,
-        array &$recordCache,
-        int &$nextOrderNum,
-        bool $isolatePerItem
-    ): array {
-        $results = [];
-        $keysToInsert = [];
-        $seenInBatch = [];
-        $paymentOrderIds = [];
-        $nowTimestamp = now()->format('Y-m-d H:i:s');
-
-        foreach ($mutations as $mutation) {
-            $idempotencyKey = trim((string) ($mutation['idempotency_key'] ?? ''));
-            $entity = (string) ($mutation['entity'] ?? '');
-            $action = strtolower((string) ($mutation['action'] ?? ''));
-            $recordId = (string) ($mutation['id'] ?? ($mutation['data']['id'] ?? ''));
-            $data = is_array($mutation['data'] ?? null) ? $mutation['data'] : [];
-            $clientUpdatedAt = isset($mutation['updated_at'])
-                ? Carbon::parse($mutation['updated_at'])->utc()
-                : (isset($data['updated_at']) ? Carbon::parse($data['updated_at'])->utc() : now()->utc());
-
-            if ($idempotencyKey === '') {
-                $results[] = [
-                    'idempotency_key' => null,
-                    'entity' => $entity,
-                    'id' => $recordId,
-                    'status' => 'rejected',
-                    'message' => 'Missing idempotency_key.',
-                ];
-
-                continue;
-            }
-
-            if ($existingKeys->has($idempotencyKey)) {
-                $results[] = array_merge($existingKeys->get($idempotencyKey)->response_body, [
-                    'status' => 'duplicate',
-                ]);
-
-                continue;
-            }
-
-            if (isset($seenInBatch[$idempotencyKey])) {
-                $results[] = array_merge($seenInBatch[$idempotencyKey], [
-                    'status' => 'duplicate',
-                ]);
-
-                continue;
-            }
-
-            if (! isset(self::ENTITIES[$entity])) {
-                $res = [
-                    'idempotency_key' => $idempotencyKey,
-                    'entity' => $entity,
-                    'id' => $recordId,
-                    'status' => 'rejected',
-                    'message' => "Unsupported entity '{$entity}'.",
-                ];
-                $results[] = $res;
-                $seenInBatch[$idempotencyKey] = $res;
-                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $res, 422, $nowTimestamp);
-
-                continue;
-            }
-
-            if (! in_array($action, ['create', 'update', 'delete'], true)) {
-                $res = [
-                    'idempotency_key' => $idempotencyKey,
-                    'entity' => $entity,
-                    'id' => $recordId,
-                    'status' => 'rejected',
-                    'message' => "Unsupported action '{$action}'.",
-                ];
-                $results[] = $res;
-                $seenInBatch[$idempotencyKey] = $res;
-                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $res, 422, $nowTimestamp);
-
-                continue;
-            }
-
-            if ($recordId === '' || ! Str::isUuid($recordId)) {
-                $res = [
-                    'idempotency_key' => $idempotencyKey,
-                    'entity' => $entity,
-                    'id' => $recordId,
-                    'status' => 'rejected',
-                    'message' => 'A valid client-generated UUID id is required.',
-                ];
-                $results[] = $res;
-                $seenInBatch[$idempotencyKey] = $res;
-                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $res, 422, $nowTimestamp);
-
-                continue;
-            }
-
-            $runApply = function () use (
-                $entity,
-                $action,
-                $recordId,
-                $data,
-                $clientUpdatedAt,
-                $actor,
-                $idempotencyKey,
-                &$recordCache,
-                &$nextOrderNum,
-                &$paymentOrderIds
-            ): array {
-                return $this->applyMutation(
-                    $entity,
-                    self::ENTITIES[$entity],
-                    $action,
-                    $recordId,
-                    $data,
-                    $clientUpdatedAt,
-                    $actor,
-                    $idempotencyKey,
-                    $recordCache,
-                    $nextOrderNum,
-                    $paymentOrderIds
-                );
-            };
-
-            if ($isolatePerItem) {
-                try {
-                    $result = DB::transaction($runApply);
-                    $results[] = $result;
-                    $seenInBatch[$idempotencyKey] = $result;
-                    $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $result, 200, $nowTimestamp);
-                } catch (Throwable $e) {
-                    $results[] = [
-                        'idempotency_key' => $idempotencyKey,
-                        'entity' => $entity,
-                        'id' => $recordId,
-                        'status' => 'rejected',
-                        'message' => $e->getMessage(),
-                    ];
-                }
-            } else {
-                $result = $runApply();
-                $results[] = $result;
-                $seenInBatch[$idempotencyKey] = $result;
-                $keysToInsert[] = $this->buildKeyRow($idempotencyKey, $actor, $result, 200, $nowTimestamp);
-            }
-        }
-
-        // Recalculate parent order paid totals ONCE per affected order_id
-        foreach (array_keys($paymentOrderIds) as $orderId) {
-            $this->recalculateOrderPayment((string) $orderId);
-        }
-
-        return [
-            'results' => $results,
-            'keys_to_insert' => $keysToInsert,
-        ];
-    }
-
-    /**
      * @param  class-string<Model>  $modelClass
      * @param  array<string, mixed>  $data
      * @param  array<string, array<string, Model>>  $recordCache
+     * @param  array<string, string>  $usedOrderRefs
      * @param  array<string, true>  $paymentOrderIds
      * @return array<string, mixed>
      */
@@ -362,6 +503,7 @@ class SyncService
         User $actor,
         string $idempotencyKey,
         array &$recordCache,
+        array &$usedOrderRefs,
         int &$nextOrderNum,
         array &$paymentOrderIds
     ): array {
@@ -409,12 +551,29 @@ class SyncService
             $payload['slug'] = Str::slug((string) ($payload['name'] ?? 'product')).'-'.substr($recordId, 0, 8);
         }
 
-        if ($entity === 'orders' && empty($payload['order_reference'])) {
-            if ($nextOrderNum <= 0) {
-                $nextOrderNum = $this->computeNextOrderNumber();
+        // Collision-safe order_reference resolution (prevents PostgreSQL 23505 across offline devices)
+        if ($entity === 'orders') {
+            $incomingRef = trim((string) ($payload['order_reference'] ?? ''));
+            $existingRef = $existing ? trim((string) $existing->getAttribute('order_reference')) : '';
+
+            if ($existing && $existingRef !== '' && ($incomingRef === '' || strtolower($incomingRef) === strtolower($existingRef))) {
+                $payload['order_reference'] = $existingRef;
+            } else {
+                $candidate = $incomingRef;
+                $takenByOther = $candidate === ''
+                    || (isset($usedOrderRefs[strtolower($candidate)]) && $usedOrderRefs[strtolower($candidate)] !== $recordId);
+
+                if ($takenByOther) {
+                    while (isset($usedOrderRefs[strtolower("Order {$nextOrderNum}")])) {
+                        $nextOrderNum++;
+                    }
+                    $candidate = "Order {$nextOrderNum}";
+                    $nextOrderNum++;
+                }
+
+                $payload['order_reference'] = $candidate;
+                $usedOrderRefs[strtolower($candidate)] = $recordId;
             }
-            $payload['order_reference'] = "Order {$nextOrderNum}";
-            $nextOrderNum++;
         }
 
         if ($entity === 'orders' && ! $existing && empty($payload['created_by'])) {
@@ -464,20 +623,6 @@ class SyncService
         ];
     }
 
-    private function computeNextOrderNumber(): int
-    {
-        $refs = Order::withTrashed()->pluck('order_reference');
-        $next = $refs->count() + 1;
-
-        foreach ($refs as $ref) {
-            if (preg_match('/^Order\s+(\d+)$/i', (string) $ref, $m)) {
-                $next = max($next, ((int) $m[1]) + 1);
-            }
-        }
-
-        return $next;
-    }
-
     private function recalculateOrderPayment(string $orderId): void
     {
         $order = Order::find($orderId);
@@ -513,6 +658,16 @@ class SyncService
             'amount_paid' => $netPaid,
             'payment_status' => $status,
         ]);
+    }
+
+    private function sanitizeExceptionMessage(Throwable $e): string
+    {
+        $msg = $e->getMessage();
+        if (str_contains($msg, '(Connection:')) {
+            return trim(explode('(Connection:', $msg)[0]);
+        }
+
+        return Str::limit($msg, 220);
     }
 
     /**

@@ -166,4 +166,175 @@ class DeltaSyncApiTest extends TestCase
             $this->assertSame('duplicate', $res['status']);
         }
     }
+
+    public function test_duplicate_order_reference_from_two_offline_devices_auto_resolves_without_23505(): void
+    {
+        $ts = now()->toIso8601ZuluString();
+        $customerId = (string) Str::uuid();
+        $orderA = (string) Str::uuid();
+        $orderB = (string) Str::uuid();
+        $stepB = (string) Str::uuid();
+
+        // Device A creates customer + "Order 1"
+        $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => 'dev-a-cust',
+                    'entity' => 'customers',
+                    'action' => 'create',
+                    'id' => $customerId,
+                    'updated_at' => $ts,
+                    'data' => ['name' => 'Maria Clara'],
+                ],
+                [
+                    'idempotency_key' => 'dev-a-order',
+                    'entity' => 'orders',
+                    'action' => 'create',
+                    'id' => $orderA,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_reference' => 'Order 1',
+                        'customer_id' => $customerId,
+                        'fulfillment_type' => 'delivery',
+                        'requested_date' => now()->toDateString(),
+                        'total_amount' => 500,
+                    ],
+                ],
+            ],
+        ])->assertOk()->assertJsonPath('results.1.server_record.order_reference', 'Order 1');
+
+        // Device B (offline) also creates "Order 1" + child fulfillment step
+        $resB = $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => 'dev-b-order',
+                    'entity' => 'orders',
+                    'action' => 'create',
+                    'id' => $orderB,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_reference' => 'Order 1',
+                        'customer_id' => $customerId,
+                        'fulfillment_type' => 'pickup',
+                        'requested_date' => now()->toDateString(),
+                        'total_amount' => 350,
+                    ],
+                ],
+                [
+                    'idempotency_key' => 'dev-b-step',
+                    'entity' => 'order_fulfillment_steps',
+                    'action' => 'create',
+                    'id' => $stepB,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_id' => $orderB,
+                        'step_key' => 'order_verified',
+                        'label' => 'Order verified',
+                        'sort_order' => 1,
+                        'is_completed' => false,
+                    ],
+                ],
+            ],
+        ]);
+
+        $resB->assertOk();
+        $resB->assertJsonPath('results.0.status', 'accepted');
+        $resB->assertJsonPath('results.0.server_record.order_reference', 'Order 2');
+        $resB->assertJsonPath('results.1.status', 'accepted');
+        $this->assertDatabaseHas('orders', ['id' => $orderB, 'order_reference' => 'Order 2']);
+        $this->assertDatabaseHas('order_fulfillment_steps', ['id' => $stepB, 'order_id' => $orderB]);
+    }
+
+    public function test_failed_parent_order_skips_children_and_does_not_abort_next_order_bundle(): void
+    {
+        $ts = now()->toIso8601ZuluString();
+        $validCustomerId = (string) Str::uuid();
+        $missingCustomerId = (string) Str::uuid();
+        $badOrderId = (string) Str::uuid();
+        $badStepId = (string) Str::uuid();
+        $goodOrderId = (string) Str::uuid();
+        $goodStepId = (string) Str::uuid();
+
+        $res = $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => 'valid-cust-1',
+                    'entity' => 'customers',
+                    'action' => 'create',
+                    'id' => $validCustomerId,
+                    'updated_at' => $ts,
+                    'data' => ['name' => 'Good Customer'],
+                ],
+                // Bad order bundle (missing customer_id FK)
+                [
+                    'idempotency_key' => 'bad-order-1',
+                    'entity' => 'orders',
+                    'action' => 'create',
+                    'id' => $badOrderId,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_reference' => 'Order 1',
+                        'customer_id' => $missingCustomerId,
+                        'fulfillment_type' => 'delivery',
+                        'requested_date' => now()->toDateString(),
+                        'total_amount' => 100,
+                    ],
+                ],
+                [
+                    'idempotency_key' => 'bad-step-1',
+                    'entity' => 'order_fulfillment_steps',
+                    'action' => 'create',
+                    'id' => $badStepId,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_id' => $badOrderId,
+                        'step_key' => 'order_verified',
+                        'label' => 'Order verified',
+                        'sort_order' => 1,
+                        'is_completed' => false,
+                    ],
+                ],
+                // Subsequent valid order bundle in the SAME push must still succeed!
+                [
+                    'idempotency_key' => 'good-order-1',
+                    'entity' => 'orders',
+                    'action' => 'create',
+                    'id' => $goodOrderId,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_reference' => 'Order 1',
+                        'customer_id' => $validCustomerId,
+                        'fulfillment_type' => 'pickup',
+                        'requested_date' => now()->toDateString(),
+                        'total_amount' => 420,
+                    ],
+                ],
+                [
+                    'idempotency_key' => 'good-step-1',
+                    'entity' => 'order_fulfillment_steps',
+                    'action' => 'create',
+                    'id' => $goodStepId,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_id' => $goodOrderId,
+                        'step_key' => 'order_verified',
+                        'label' => 'Order verified',
+                        'sort_order' => 1,
+                        'is_completed' => false,
+                    ],
+                ],
+            ],
+        ]);
+
+        $res->assertOk();
+        $res->assertJsonPath('results.0.status', 'accepted');
+        $res->assertJsonPath('results.1.status', 'rejected');
+        $res->assertJsonPath('results.2.status', 'rejected');
+        $res->assertJsonPath('results.3.status', 'accepted');
+        $res->assertJsonPath('results.4.status', 'accepted');
+        $this->assertDatabaseMissing('orders', ['id' => $badOrderId]);
+        $this->assertDatabaseMissing('order_fulfillment_steps', ['id' => $badStepId]);
+        $this->assertDatabaseHas('orders', ['id' => $goodOrderId]);
+        $this->assertDatabaseHas('order_fulfillment_steps', ['id' => $goodStepId]);
+    }
 }
