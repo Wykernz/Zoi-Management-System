@@ -255,7 +255,21 @@ export default function OrdersScreen() {
       localDb.list<OrderFulfillmentStep>('order_fulfillment_steps'),
       localDb.list<OrderItem>('order_items'),
     ]);
-    setOrders(o.sort((a, b) => (b.created_at ?? b.updated_at).localeCompare(a.created_at ?? a.updated_at)));
+    setOrders(
+      o.sort((a, b) => {
+        const dateCmp = (a.requested_date || '9999-99-99').localeCompare(
+          b.requested_date || '9999-99-99',
+        );
+        if (dateCmp !== 0) return dateCmp;
+        const timeCmp = (a.requested_time || '99:99').localeCompare(
+          b.requested_time || '99:99',
+        );
+        if (timeCmp !== 0) return timeCmp;
+        return (a.created_at ?? a.updated_at).localeCompare(
+          b.created_at ?? b.updated_at,
+        );
+      }),
+    );
     setCustomers(c);
     setProducts(p);
     setVariants(v);
