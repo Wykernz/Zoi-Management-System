@@ -24,25 +24,11 @@ class OrderFulfillmentChecklistService
      */
     public function definitionsFor(FulfillmentType $type): array
     {
-        $common = [
-            ['step_key' => 'order_verified', 'label' => 'Order verified', 'sort_order' => 1],
-            ['step_key' => 'items_checked', 'label' => 'Products and quantities checked', 'sort_order' => 2],
-            ['step_key' => 'payment_verified', 'label' => 'Payment verified', 'sort_order' => 3],
-            ['step_key' => 'order_packed', 'label' => 'Order packed', 'sort_order' => 4],
-        ];
-
-        if ($type === FulfillmentType::Delivery) {
-            return [
-                ...$common,
-                ['step_key' => 'dispatched', 'label' => 'Dispatched', 'sort_order' => 5],
-                ['step_key' => 'delivered', 'label' => 'Successfully delivered', 'sort_order' => 6],
-            ];
-        }
-
         return [
-            ...$common,
-            ['step_key' => 'ready_for_pickup', 'label' => 'Ready for pickup', 'sort_order' => 5],
-            ['step_key' => 'picked_up', 'label' => 'Successfully picked up', 'sort_order' => 6],
+            ['step_key' => 'payment_verified', 'label' => 'Payment', 'sort_order' => 1],
+            $type === FulfillmentType::Delivery
+                ? ['step_key' => 'delivered', 'label' => 'Delivered', 'sort_order' => 2]
+                : ['step_key' => 'picked_up', 'label' => 'Picked Up', 'sort_order' => 2],
         ];
     }
 
@@ -149,26 +135,15 @@ class OrderFulfillmentChecklistService
     {
         $byKey = $steps->keyBy('step_key');
         $isDone = fn (string $k): bool => (bool) ($byKey->get($k)?->is_completed ?? false);
-        $isDelivery = $order->fulfillment_type === FulfillmentType::Delivery;
         $finalKey = $this->finalStepKey($order->fulfillment_type);
-        $step5Key = $isDelivery ? 'dispatched' : 'ready_for_pickup';
 
         if ($isDone($finalKey)) {
             $order->status = OrderStatus::Completed;
             $order->fulfillment_status = FulfillmentStatus::Fulfilled;
             $order->completed_at = $order->completed_at ?? now();
-        } elseif ($isDone($step5Key) || $isDone('order_packed')) {
-            $order->status = OrderStatus::InProgress;
-            $order->fulfillment_status = FulfillmentStatus::Fulfilled;
-            $order->completed_at = null;
-        } elseif ($isDone('items_checked') || $isDone('payment_verified')) {
+        } elseif ($isDone('payment_verified')) {
             $order->status = OrderStatus::InProgress;
             $order->fulfillment_status = FulfillmentStatus::PartiallyFulfilled;
-            $order->completed_at = null;
-        } elseif ($isDone('order_verified')) {
-            $order->status = OrderStatus::Confirmed;
-            $order->fulfillment_status = FulfillmentStatus::PartiallyFulfilled;
-            $order->confirmed_at = $order->confirmed_at ?? now();
             $order->completed_at = null;
         } else {
             $order->status = $order->confirmed_at ? OrderStatus::Confirmed : OrderStatus::Pending;

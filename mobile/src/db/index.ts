@@ -22,27 +22,29 @@ export function generateUuid(): string {
   });
 }
 
+export const ACTIVE_FULFILLMENT_KEYS = new Set([
+  'payment_verified',
+  'delivered',
+  'picked_up',
+]);
+
+export function fulfillmentStepLabel(stepKey: string, fallback: string): string {
+  if (stepKey === 'payment_verified') return 'Payment';
+  if (stepKey === 'delivered') return 'Delivered';
+  if (stepKey === 'picked_up') return 'Picked Up';
+  return fallback;
+}
+
 export function buildChecklistSteps(orderId: string, type: FulfillmentType): OrderFulfillmentStep[] {
   const ts = nowIso();
-  const base = [
-    { step_key: 'order_verified', label: 'Order verified', sort_order: 1 },
-    { step_key: 'items_checked', label: 'Products and quantities checked', sort_order: 2 },
-    { step_key: 'payment_verified', label: 'Payment verified', sort_order: 3 },
-    { step_key: 'order_packed', label: 'Order packed', sort_order: 4 },
+  const defs = [
+    { step_key: 'payment_verified', label: 'Payment', sort_order: 1 },
+    type === 'delivery'
+      ? { step_key: 'delivered', label: 'Delivered', sort_order: 2 }
+      : { step_key: 'picked_up', label: 'Picked Up', sort_order: 2 },
   ];
 
-  const tail =
-    type === 'delivery'
-      ? [
-          { step_key: 'dispatched', label: 'Dispatched', sort_order: 5 },
-          { step_key: 'delivered', label: 'Successfully delivered', sort_order: 6 },
-        ]
-      : [
-          { step_key: 'ready_for_pickup', label: 'Ready for pickup', sort_order: 5 },
-          { step_key: 'picked_up', label: 'Successfully picked up', sort_order: 6 },
-        ];
-
-  return [...base, ...tail].map((def) => ({
+  return defs.map((def) => ({
     id: generateUuid(),
     order_id: orderId,
     step_key: def.step_key,

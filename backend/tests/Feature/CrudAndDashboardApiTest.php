@@ -67,7 +67,7 @@ class CrudAndDashboardApiTest extends TestCase
 
         $orderId = $orderRes->json('id');
         $this->assertEquals('2550.00', $orderRes->json('total_amount'));
-        $this->assertCount(6, $orderRes->json('fulfillment_steps'));
+        $this->assertCount(2, $orderRes->json('fulfillment_steps'));
 
         // Checklist final step requires confirmation
         $this->patchJson("/api/orders/{$orderId}/checklist/delivered", [

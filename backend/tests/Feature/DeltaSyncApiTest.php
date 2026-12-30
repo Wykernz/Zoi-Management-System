@@ -484,9 +484,8 @@ class DeltaSyncApiTest extends TestCase
         ]);
         $toPickup->assertOk();
         $pickupKeys = collect($toPickup->json('fulfillment_steps'))->pluck('step_key')->all();
-        $this->assertContains('ready_for_pickup', $pickupKeys);
-        $this->assertContains('picked_up', $pickupKeys);
-        $this->assertCount(6, $pickupKeys);
+        $this->assertSame(['payment_verified', 'picked_up'], $pickupKeys);
+        $this->assertCount(2, $pickupKeys);
 
         // Pickup -> Delivery (previously hit 23505 on soft-deleted row)
         $toDelivery = $this->patchJson("/api/orders/{$order->id}", [
@@ -494,9 +493,8 @@ class DeltaSyncApiTest extends TestCase
         ]);
         $toDelivery->assertOk();
         $deliveryKeys = collect($toDelivery->json('fulfillment_steps'))->pluck('step_key')->all();
-        $this->assertContains('dispatched', $deliveryKeys);
-        $this->assertContains('delivered', $deliveryKeys);
-        $this->assertCount(6, $deliveryKeys);
+        $this->assertSame(['payment_verified', 'delivered'], $deliveryKeys);
+        $this->assertCount(2, $deliveryKeys);
     }
 
     public function test_sync_push_of_existing_fulfillment_step_key_with_new_uuid_merges_without_23505(): void

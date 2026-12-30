@@ -12,7 +12,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { useSync } from '@/sync/SyncContext';
-import { computeDashboardKpis, localDb } from '@/db';
+import { ACTIVE_FULFILLMENT_KEYS, computeDashboardKpis, localDb } from '@/db';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { GlassSurface } from '@/components/GlassSurface';
@@ -44,6 +44,7 @@ export default function DashboardScreen() {
     const customerMap = new Map(customers.map((c) => [c.id, c.name]));
     const stepsByOrder = new Map<string, OrderFulfillmentStep[]>();
     steps.forEach((s) => {
+      if (!ACTIVE_FULFILLMENT_KEYS.has(s.step_key)) return;
       const list = stepsByOrder.get(s.order_id) ?? [];
       list.push(s);
       stepsByOrder.set(s.order_id, list);

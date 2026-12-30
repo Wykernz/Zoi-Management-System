@@ -23,7 +23,7 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { buildChecklistSteps, generateUuid, localDb } from '@/db';
+import { ACTIVE_FULFILLMENT_KEYS, buildChecklistSteps, fulfillmentStepLabel, generateUuid, localDb } from '@/db';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
@@ -243,6 +243,7 @@ export default function OrdersScreen() {
     order: Order;
     step: OrderFulfillmentStep;
   } | null>(null);
+  const [doneConfirmOrder, setDoneConfirmOrder] = useState<Order | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Order | null>(null);
   const [lastCreatedLabel, setLastCreatedLabel] = useState<string | null>(null);
 
@@ -296,6 +297,7 @@ export default function OrdersScreen() {
   const stepsByOrderMap = useMemo(() => {
     const map = new Map<string, OrderFulfillmentStep[]>();
     for (const s of allSteps) {
+      if (!ACTIVE_FULFILLMENT_KEYS.has(s.step_key)) continue;
       const list = map.get(s.order_id);
       if (list) list.push(s);
       else map.set(s.order_id, [s]);
@@ -713,6 +715,79 @@ export default function OrdersScreen() {
     await executeToggleStep(order, step);
   };
 
+  const markOrderDone = async (order: Order) => {
+    const ts = nowIso();
+    const requiredDefs = buildChecklistSteps(order.id, order.fulfillment_type);
+    const existingForOrder = allSteps.filter((s) => s.order_id === order.id);
+
+    for (const def of requiredDefs) {
+      const existing = existingForOrder.find((s) => s.step_key === def.step_key);
+      if (existing) {
+        if (!existing.is_completed) {
+          const updatedStep: OrderFulfillmentStep = {
+            ...existing,
+            label: def.label,
+            sort_order: def.sort_order,
+            is_completed: true,
+            completed_at: ts,
+            updated_at: ts,
+            _pending: true,
+          };
+          await localDb.put('order_fulfillment_steps', updatedStep);
+          await localDb.enqueueMutation({
+            idempotency_key: generateUuid(),
+            entity: 'order_fulfillment_steps',
+            action: 'update',
+            record_id: existing.id,
+            updated_at: ts,
+            data: updatedStep,
+          });
+        }
+      } else {
+        const createdStep: OrderFulfillmentStep = {
+          ...def,
+          is_completed: true,
+          completed_at: ts,
+          created_at: ts,
+          updated_at: ts,
+          _pending: true,
+        };
+        await localDb.put('order_fulfillment_steps', createdStep);
+        await localDb.enqueueMutation({
+          idempotency_key: generateUuid(),
+          entity: 'order_fulfillment_steps',
+          action: 'create',
+          record_id: createdStep.id,
+          updated_at: ts,
+          data: createdStep,
+        });
+      }
+    }
+
+    const updatedOrder: Order = {
+      ...order,
+      status: 'completed',
+      fulfillment_status: 'fulfilled',
+      completed_at: ts,
+      updated_at: ts,
+      _pending: true,
+    };
+    await localDb.put('orders', updatedOrder);
+    await localDb.enqueueMutation({
+      idempotency_key: generateUuid(),
+      entity: 'orders',
+      action: 'update',
+      record_id: order.id,
+      updated_at: ts,
+      data: updatedOrder,
+    });
+
+    setSelectedOrder(updatedOrder);
+    setDoneConfirmOrder(null);
+    hapticSuccess();
+    notifyLocalChange();
+  };
+
   const recordPayment = async (order: Order) => {
     const amt = Math.round(Number(payAmount) * 100) / 100;
     if (!amt || amt <= 0) return;
@@ -844,9 +919,16 @@ export default function OrdersScreen() {
   );
 
   const selectedSteps = selectedOrder
-    ? allSteps
-        .filter((s) => s.order_id === selectedOrder.id)
-        .sort((a, b) => a.sort_order - b.sort_order)
+    ? (() => {
+        const allowedKeys = new Set(
+          selectedOrder.fulfillment_type === 'delivery'
+            ? ['payment_verified', 'delivered']
+            : ['payment_verified', 'picked_up'],
+        );
+        return allSteps
+          .filter((s) => s.order_id === selectedOrder.id && allowedKeys.has(s.step_key))
+          .sort((a, b) => a.sort_order - b.sort_order);
+      })()
     : [];
   const selectedItems = selectedOrder
     ? allItems.filter((i) => i.order_id === selectedOrder.id)
@@ -1090,12 +1172,8 @@ export default function OrdersScreen() {
                     </View>
                   </View>
 
-                  {/* Interactive Fulfillment Checklist */}
-                  <Text style={styles.sectionLbl}>
-                    {selectedOrder.fulfillment_type === 'delivery'
-                      ? 'Delivery Fulfillment Checklist'
-                      : 'Pickup Fulfillment Checklist'}
-                  </Text>
+                  {/* Interactive Fulfillment Checklist (Payment & Delivered/Picked Up) */}
+                  <Text style={styles.sectionLbl}>Order Fulfillment</Text>
                   <View style={{ gap: 8 }}>
                     {selectedSteps.map((step) => (
                       <Pressable
@@ -1116,7 +1194,7 @@ export default function OrdersScreen() {
                         />
                         <View style={{ flex: 1 }}>
                           <Text style={[styles.stepText, step.is_completed && styles.stepTextDone]}>
-                            {step.label}
+                            {fulfillmentStepLabel(step.step_key, step.label)}
                           </Text>
                           {step.is_completed && step.completed_at ? (
                             <Text style={styles.stepTime}>
@@ -1127,6 +1205,23 @@ export default function OrdersScreen() {
                       </Pressable>
                     ))}
                   </View>
+
+                  {selectedOrder.status === 'completed' ? (
+                    <View style={styles.orderDoneBadge}>
+                      <Ionicons name="checkmark-done-circle" size={20} color={theme.success} />
+                      <Text style={styles.orderDoneText}>Order Done</Text>
+                    </View>
+                  ) : (
+                    <AppButton
+                      label="Done Order"
+                      icon="checkmark-done-outline"
+                      fullWidth
+                      onPress={() => {
+                        hapticMedium();
+                        setDoneConfirmOrder(selectedOrder);
+                      }}
+                    />
+                  )}
 
                   {/* Quick Payment */}
                   {Number(selectedOrder.total_amount) - Number(selectedOrder.amount_paid) > 0 ? (
@@ -1445,6 +1540,19 @@ export default function OrdersScreen() {
         />
 
         <ConfirmDialog
+          visible={Boolean(doneConfirmOrder)}
+          title="Done Order?"
+          message={`Mark ${getOrderLabel(doneConfirmOrder)} (${customerMap.get(doneConfirmOrder?.customer_id ?? '') ?? 'Customer'}) as paid, ${doneConfirmOrder?.fulfillment_type === 'pickup' ? 'picked up' : 'delivered'}, and done?`}
+          confirmLabel="Yes, Done"
+          onConfirm={() => {
+            if (doneConfirmOrder) {
+              return markOrderDone(doneConfirmOrder);
+            }
+          }}
+          onCancel={() => setDoneConfirmOrder(null)}
+        />
+
+        <ConfirmDialog
           visible={Boolean(deleteTarget)}
           title="Delete Order?"
           message={`Are you sure you want to delete ${getOrderLabel(deleteTarget)}?`}
@@ -1617,6 +1725,19 @@ const styles = StyleSheet.create({
   stepText: { fontSize: 14, fontWeight: '600', color: theme.ink },
   stepTextDone: { color: 'rgba(226, 232, 240, 0.72)', textDecorationLine: 'line-through' },
   stepTime: { fontSize: 10, color: '#86EFAC', marginTop: 2 },
+  orderDoneBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 12,
+    borderRadius: 16,
+    backgroundColor: 'rgba(20, 83, 45, 0.38)',
+    borderWidth: 1,
+    borderColor: 'rgba(74, 222, 128, 0.42)',
+    minHeight: 48,
+  },
+  orderDoneText: { fontSize: 14, fontWeight: '700', color: '#86EFAC' },
   payRow: { flexDirection: 'row', gap: 8, marginTop: 6, alignItems: 'center' },
   selectChip: { ...glassPill, paddingHorizontal: 13, paddingVertical: 8 },
   selectChipActive: { ...glassPillActive },
