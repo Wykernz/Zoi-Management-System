@@ -354,8 +354,14 @@ class SyncService
             $bundleUsedRefsSnapshot = $usedOrderRefs;
             $bundleNextNumSnapshot = $nextOrderNum;
 
-            try {
-                $bundleResults = DB::transaction(function () use (
+            $executeBundle = function () use (
+                $bundleEntries,
+                $actor,
+                &$recordCache,
+                &$usedOrderRefs,
+                &$nextOrderNum
+            ) {
+                return DB::transaction(function () use (
                     $bundleEntries,
                     $actor,
                     &$recordCache,
@@ -393,6 +399,29 @@ class SyncService
 
                     return $localResults;
                 });
+            };
+
+            try {
+                try {
+                    $bundleResults = $executeBundle();
+                } catch (Throwable $raceError) {
+                    // Retry once with a collision-proof ORD-YYYYMMDD-XXXXXX reference on concurrent 23505 race
+                    if ($this->isOrderReferenceUniqueRace($raceError)) {
+                        $usedOrderRefs = $bundleUsedRefsSnapshot;
+                        $nextOrderNum = $bundleNextNumSnapshot;
+                        $fallbackRef = 'ORD-'.now()->format('Ymd').'-'.strtoupper(substr($bundleOrderId, 0, 6));
+                        foreach ($bundleEntries as &$be) {
+                            unset($recordCache[$be['item']['entity']][$be['item']['id']]);
+                            if ($be['item']['entity'] === 'orders') {
+                                $be['item']['data']['order_reference'] = $fallbackRef;
+                            }
+                        }
+                        unset($be);
+                        $bundleResults = $executeBundle();
+                    } else {
+                        throw $raceError;
+                    }
+                }
 
                 foreach ($bundleResults as $idx => $pair) {
                     $resultsByIndex[$idx] = $pair['result'];
@@ -660,14 +689,41 @@ class SyncService
         ]);
     }
 
+    private function isOrderReferenceUniqueRace(Throwable $e): bool
+    {
+        $code = (string) $e->getCode();
+        $msg = strtolower($e->getMessage());
+
+        return ($code === '23505' || str_contains($msg, 'unique constraint'))
+            && str_contains($msg, 'order_reference');
+    }
+
     private function sanitizeExceptionMessage(Throwable $e): string
     {
-        $msg = $e->getMessage();
-        if (str_contains($msg, '(Connection:')) {
-            return trim(explode('(Connection:', $msg)[0]);
+        $code = (string) $e->getCode();
+        $msg = strtolower($e->getMessage());
+
+        if ($code === '23505' || str_contains($msg, 'unique constraint') || str_contains($msg, 'duplicate key')) {
+            return 'A matching record already exists on the server. Tap Retry to reconcile.';
         }
 
-        return Str::limit($msg, 220);
+        if ($code === '23503' || str_contains($msg, 'foreign key constraint')) {
+            return 'A required linked record (such as customer or order) has not synced yet.';
+        }
+
+        if ($code === '23502' || str_contains($msg, 'not null constraint')) {
+            return 'One or more required fields were missing.';
+        }
+
+        if ($code === '22P02' || str_contains($msg, 'invalid input syntax')) {
+            return 'Invalid data format received for this record.';
+        }
+
+        if ($code === '25P02' || str_contains($msg, 'current transaction is aborted')) {
+            return 'Temporary database transaction conflict. Tap Retry to sync again.';
+        }
+
+        return 'Unable to save this change right now. Tap Retry when online.';
     }
 
     /**

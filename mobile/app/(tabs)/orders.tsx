@@ -170,7 +170,8 @@ export default function OrdersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
   const [loading, setLoading] = useState(true);
-  const [filterType, setFilterType] = useState<'all' | FulfillmentType>('all');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [filterType, setFilterType] = useState<'all' | 'unpaid' | 'delivery' | 'pickup' | 'needs_sync'>('all');
   const [orders, setOrders] = useState<Order[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -243,6 +244,7 @@ export default function OrdersScreen() {
   const customerMap = useMemo(() => new Map(customers.map((c) => [c.id, c.name])), [customers]);
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
   const variantMap = useMemo(() => new Map(variants.map((v) => [v.id, v])), [variants]);
+  const deferredOrderSearch = useDeferredValue(orderSearch);
   const deferredPickerSearch = useDeferredValue(pickerSearch);
 
   const stepsByOrderMap = useMemo(() => {
@@ -705,11 +707,40 @@ export default function OrdersScreen() {
     () => orders.filter((o) => o.status === 'pending' || o.status === 'draft').length,
     [orders],
   );
-
-  const visibleOrders = useMemo(
-    () => orders.filter((o) => filterType === 'all' || o.fulfillment_type === filterType),
-    [orders, filterType],
+  const unpaidCount = useMemo(
+    () =>
+      orders.filter(
+        (o) =>
+          o.status !== 'cancelled' &&
+          Number(o.total_amount) - Number(o.amount_paid) > 0.009,
+      ).length,
+    [orders],
   );
+  const needsSyncCount = useMemo(
+    () => orders.filter((o) => o._pending).length,
+    [orders],
+  );
+
+  const visibleOrders = useMemo(() => {
+    const q = deferredOrderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (filterType === 'delivery' && o.fulfillment_type !== 'delivery') return false;
+      if (filterType === 'pickup' && o.fulfillment_type !== 'pickup') return false;
+      if (
+        filterType === 'unpaid' &&
+        (o.status === 'cancelled' || Number(o.total_amount) - Number(o.amount_paid) <= 0.009)
+      ) {
+        return false;
+      }
+      if (filterType === 'needs_sync' && !o._pending) return false;
+      if (!q) return true;
+      const cName = (customerMap.get(o.customer_id) ?? '').toLowerCase();
+      const label = (orderLabelMap.get(o.id) ?? o.order_reference).toLowerCase();
+      const phone = (o.recipient_phone ?? '').toLowerCase();
+      const instr = (o.special_instructions ?? '').toLowerCase();
+      return cName.includes(q) || label.includes(q) || phone.includes(q) || instr.includes(q);
+    });
+  }, [orders, filterType, deferredOrderSearch, customerMap, orderLabelMap]);
 
   const renderOrderCard = useCallback(
     ({ item: o }: { item: Order }) => (
@@ -791,29 +822,60 @@ export default function OrdersScreen() {
           </View>
         ) : null}
 
-        {/* Native iOS-style Segmented Control */}
-        <View style={[styles.segmentedWrap, contentStyle]}>
-          <View style={styles.segmentedTrack}>
-            {(['all', 'delivery', 'pickup'] as const).map((tab) => {
-              const active = filterType === tab;
+        {/* Search & Quick Filter Chips */}
+        <View style={[styles.filterBar, contentStyle]}>
+          <View style={styles.searchWrap}>
+            <Ionicons name="search" size={17} color={theme.muted} />
+            <TextInput
+              value={orderSearch}
+              onChangeText={setOrderSearch}
+              placeholder="Search customer, order #, or phone..."
+              placeholderTextColor={theme.muted}
+              style={styles.searchInput}
+            />
+            {orderSearch.length > 0 ? (
+              <Pressable
+                onPress={() => setOrderSearch('')}
+                hitSlop={10}
+                accessibilityLabel="Clear order search"
+              >
+                <Ionicons name="close-circle" size={18} color={theme.muted} />
+              </Pressable>
+            ) : null}
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filterChipsScroll}
+          >
+            {(
+              [
+                { key: 'all', label: 'All' },
+                { key: 'unpaid', label: unpaidCount > 0 ? `Unpaid (${unpaidCount})` : 'Unpaid' },
+                { key: 'delivery', label: 'Delivery' },
+                { key: 'pickup', label: 'Pickup' },
+                { key: 'needs_sync', label: needsSyncCount > 0 ? `Needs Sync (${needsSyncCount})` : 'Needs Sync' },
+              ] as const
+            ).map((chip) => {
+              const active = filterType === chip.key;
               return (
                 <Pressable
-                  key={tab}
+                  key={chip.key}
                   onPress={() => {
                     hapticLight();
-                    setFilterType(tab);
+                    setFilterType(chip.key);
                   }}
-                  style={[styles.segment, active && styles.segmentActive]}
+                  style={[styles.filterChip, active && styles.filterChipActive]}
                   accessibilityRole="button"
                   accessibilityState={{ selected: active }}
                 >
-                  <Text style={[styles.segmentText, active && styles.segmentTextActive]}>
-                    {tab === 'all' ? 'All' : tab === 'delivery' ? 'Delivery' : 'Pickup'}
+                  <Text style={[styles.filterChipText, active && styles.filterChipTextActive]}>
+                    {chip.label}
                   </Text>
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </View>
 
         <FlatList
@@ -1134,6 +1196,14 @@ export default function OrdersScreen() {
                 <TextInput value={recipientPhone} onChangeText={setRecipientPhone} placeholder="Phone Number (optional)" keyboardType="phone-pad" placeholderTextColor={theme.muted} style={styles.input} />
                 <TextInput value={notes} onChangeText={setNotes} placeholder="Special instructions (optional)" placeholderTextColor={theme.muted} style={styles.input} />
 
+                {(!customerNameInput.trim() || selectedEntries.length === 0) ? (
+                  <Text style={styles.validationHint}>
+                    {!customerNameInput.trim()
+                      ? 'Enter a customer name to continue.'
+                      : 'Choose at least one product to continue.'}
+                  </Text>
+                ) : null}
+
                 <View style={styles.modalBtns}>
                   <AppButton label="Cancel" variant="outline" onPress={resetCreate} disabled={creating} />
                   <AppButton
@@ -1302,29 +1372,38 @@ export default function OrdersScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
-  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
-  addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
-  segmentedWrap: { paddingHorizontal: 16, paddingTop: 4, paddingBottom: 6 },
-  segmentedTrack: {
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44 },
+  addBtnText: { color: '#FFFFFF', fontSize: 13, fontWeight: '600' },
+  filterBar: { paddingHorizontal: 16, paddingTop: 2, paddingBottom: 6, gap: 8 },
+  searchWrap: {
     flexDirection: 'row',
-    backgroundColor: 'rgba(15, 23, 42, 0.56)',
+    alignItems: 'center',
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 14,
     borderRadius: 14,
-    padding: 3,
+    backgroundColor: 'rgba(15, 23, 42, 0.56)',
     borderWidth: 1,
     borderColor: 'rgba(191, 219, 254, 0.16)',
   },
-  segment: {
+  searchInput: {
     flex: 1,
-    paddingVertical: 8,
-    borderRadius: 11,
-    alignItems: 'center',
+    fontSize: 14,
+    color: '#FFFFFF',
+    paddingVertical: 10,
+  },
+  filterChipsScroll: { gap: 8, paddingVertical: 2 },
+  filterChip: {
+    ...glassPill,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    minHeight: 40,
     justifyContent: 'center',
   },
-  segmentActive: {
-    backgroundColor: theme.primary,
-  },
-  segmentText: { fontSize: 13, fontWeight: '600', color: 'rgba(226, 232, 240, 0.72)' },
-  segmentTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  filterChipActive: { ...glassPillActive },
+  filterChipText: { fontSize: 12, fontWeight: '600', color: 'rgba(226, 232, 240, 0.78)' },
+  filterChipTextActive: { color: '#FFFFFF', fontWeight: '700' },
+  validationHint: { fontSize: 12, color: '#FCD34D', fontWeight: '500', marginTop: 2 },
   successWrap: { paddingHorizontal: 16, paddingBottom: 6 },
   successBanner: {
     ...glassCard,

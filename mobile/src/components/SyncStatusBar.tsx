@@ -18,6 +18,23 @@ import { localDb } from '@/db';
 import { AppButton } from './AppButton';
 import { formatManilaDateTime, glassCardDark, glassModal, theme } from '@/theme';
 
+function humanizeSyncError(raw: string): string {
+  const lower = (raw || '').toLowerCase();
+  if (lower.includes('23505') || lower.includes('unique constraint') || lower.includes('duplicate key')) {
+    return 'A matching record already exists on the server. Tap Retry to reconcile.';
+  }
+  if (lower.includes('23503') || lower.includes('foreign key constraint')) {
+    return 'A linked record (such as customer or order) has not synced yet.';
+  }
+  if (lower.includes('25p02') || lower.includes('transaction is aborted')) {
+    return 'Temporary database transaction conflict. Tap Retry to sync again.';
+  }
+  if (lower.includes('sqlstate') || lower.includes('insert into') || lower.includes('select *')) {
+    return 'Unable to sync this item right now. Tap Retry when online.';
+  }
+  return raw || 'Unable to sync this item right now.';
+}
+
 export function SyncStatusBar() {
   const router = useRouter();
   const { isCloudConnected, disconnectCloud } = useAuth();
@@ -59,14 +76,14 @@ export function SyncStatusBar() {
       return {
         dot: '#94A3B8',
         fg: '#FFFFFF',
-        label: pendingCount > 0 ? `Local · ${pendingCount}` : 'Local Only',
+        label: pendingCount > 0 ? `Saved offline · ${pendingCount}` : 'Saved offline',
       };
     }
     if (!autoSyncEnabled && status !== 'syncing' && status !== 'waking') {
       return {
         dot: '#FBBF24',
         fg: '#FEF3C7',
-        label: pendingCount > 0 ? `Paused (${pendingCount})` : 'Sync Paused',
+        label: pendingCount > 0 ? `Saved offline (${pendingCount})` : 'Sync Paused',
       };
     }
     if (status === 'waking') {
@@ -79,25 +96,25 @@ export function SyncStatusBar() {
       return {
         dot: '#FBBF24',
         fg: '#FEF3C7',
-        label: pendingCount > 0 ? `Offline · ${pendingCount}` : 'Offline · Local',
+        label: pendingCount > 0 ? `Saved offline · ${pendingCount}` : 'Saved offline',
       };
     }
     if (status === 'failed' || failedCount > 0) {
       return {
         dot: '#F87171',
         fg: '#FEE2E2',
-        label: `Failed (${failedCount})`,
+        label: `Needs retry (${failedCount})`,
       };
     }
     if (status === 'error') {
       return {
         dot: '#F87171',
         fg: '#FEE2E2',
-        label: pendingCount > 0 ? `Retry (${pendingCount})` : 'Retry Sync',
+        label: pendingCount > 0 ? `Needs retry (${pendingCount})` : 'Needs retry',
       };
     }
     if (pendingCount > 0) {
-      return { dot: '#60A5FA', fg: '#DBEAFE', label: `Pending (${pendingCount})` };
+      return { dot: '#60A5FA', fg: '#DBEAFE', label: `Saved offline (${pendingCount})` };
     }
     return { dot: '#4ADE80', fg: '#FFFFFF', label: 'Synced' };
   })();
@@ -182,7 +199,7 @@ export function SyncStatusBar() {
 
             {lastError && isCloudConnected ? (
               <View style={styles.errorBox}>
-                <Text style={styles.errorText}>{lastError}</Text>
+                <Text style={styles.errorText}>{humanizeSyncError(lastError)}</Text>
               </View>
             ) : null}
 
@@ -190,8 +207,8 @@ export function SyncStatusBar() {
               <ScrollView style={styles.failedList}>
                 {failedItems.map((item) => (
                   <View key={item.id} style={styles.failedRow}>
-                    <Text style={styles.failedEntity}>{item.entity}</Text>
-                    <Text style={styles.failedErr}>{item.error}</Text>
+                    <Text style={styles.failedEntity}>{item.entity.replace(/_/g, ' ')}</Text>
+                    <Text style={styles.failedErr}>{humanizeSyncError(item.error)}</Text>
                   </View>
                 ))}
               </ScrollView>
@@ -254,8 +271,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    minHeight: 36,
+    paddingVertical: 8,
+    minHeight: 40,
   },
   dot: { width: 7, height: 7, borderRadius: 4 },
   label: { fontSize: 11, fontWeight: '600', letterSpacing: -0.1 },

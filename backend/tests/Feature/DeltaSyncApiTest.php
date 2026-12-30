@@ -336,5 +336,10 @@ class DeltaSyncApiTest extends TestCase
         $this->assertDatabaseMissing('order_fulfillment_steps', ['id' => $badStepId]);
         $this->assertDatabaseHas('orders', ['id' => $goodOrderId]);
         $this->assertDatabaseHas('order_fulfillment_steps', ['id' => $goodStepId]);
+
+        $badOrderMessage = (string) $res->json('results.1.message');
+        $this->assertStringNotContainsString('SQLSTATE', $badOrderMessage);
+        $this->assertStringNotContainsString('insert into', strtolower($badOrderMessage));
+        $this->assertStringContainsString('linked record', strtolower($badOrderMessage));
     }
 }
