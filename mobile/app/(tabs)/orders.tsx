@@ -363,6 +363,27 @@ export default function OrdersScreen() {
   );
   const createTotal = selectedSubtotal;
 
+  const pickerCategories = useMemo(() => {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const c of PRODUCT_CATEGORIES) {
+      const k = c.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        list.push(c);
+      }
+    }
+    for (const p of products) {
+      const c = (p.category ?? '').trim();
+      const k = c.toLowerCase();
+      if (k && !seen.has(k)) {
+        seen.add(k);
+        list.push(c);
+      }
+    }
+    return list;
+  }, [products]);
+
   const pickerProducts = useMemo(() => {
     const q = deferredPickerSearch.trim().toLowerCase();
     return products
@@ -1439,7 +1460,7 @@ export default function OrdersScreen() {
               />
 
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingBottom: 4 }}>
-                {(['All', ...PRODUCT_CATEGORIES] as const).map((cat) => (
+                {(['All', ...pickerCategories] as const).map((cat) => (
                   <Pressable
                     key={cat}
                     onPress={() => setPickerCategory(cat)}

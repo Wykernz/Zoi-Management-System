@@ -23,6 +23,7 @@ import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
 import { useResponsive } from '@/utils/responsive';
+import { hapticLight } from '@/utils/haptics';
 import { captureImageFromCamera, pickImageFromGallery } from '@/utils/imageHelper';
 import {
   formatManilaDateTime,
@@ -131,11 +132,65 @@ export default function ProductsScreen() {
   const [deleting, setDeleting] = useState(false);
   const [lastSavedName, setLastSavedName] = useState<string | null>(null);
 
+  // Editable & addable categories
+  const [customCategories, setCustomCategories] = useState<string[]>([...PRODUCT_CATEGORIES]);
+  const [manageCatsOpen, setManageCatsOpen] = useState(false);
+  const [newCatName, setNewCatName] = useState('');
+  const [editingCatOld, setEditingCatOld] = useState<string | null>(null);
+  const [editingCatValue, setEditingCatValue] = useState('');
+
+  const persistCategories = useCallback(async (next: string[]) => {
+    const seen = new Set<string>();
+    const cleaned: string[] = [];
+    for (const raw of next) {
+      const t = raw.trim();
+      if (!t) continue;
+      const key = t.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      cleaned.push(t);
+    }
+    setCustomCategories(cleaned);
+    await localDb.setMeta('custom_categories_v1', JSON.stringify(cleaned));
+  }, []);
+
+  const availableCategories = useMemo(() => {
+    const seen = new Set<string>();
+    const merged: string[] = [];
+    for (const c of customCategories) {
+      const key = c.trim().toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        merged.push(c.trim());
+      }
+    }
+    for (const p of products) {
+      const c = (p.category ?? '').trim();
+      const key = c.toLowerCase();
+      if (key && !seen.has(key)) {
+        seen.add(key);
+        merged.push(c);
+      }
+    }
+    return merged;
+  }, [customCategories, products]);
+
   const load = useCallback(async () => {
-    const [prods, vars] = await Promise.all([
+    const [prods, vars, savedCatsRaw] = await Promise.all([
       localDb.list<Product>('products'),
       localDb.list<ProductVariant>('product_variants'),
+      localDb.getMeta('custom_categories_v1').catch(() => null),
     ]);
+    if (savedCatsRaw) {
+      try {
+        const parsed = JSON.parse(savedCatsRaw);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCustomCategories(parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0));
+        }
+      } catch {
+        // Keep defaults if stored JSON is malformed
+      }
+    }
     const varMap = new Map<string, ProductVariant[]>();
     vars.forEach((v) => {
       const list = varMap.get(v.product_id) ?? [];
@@ -331,6 +386,13 @@ export default function ProductsScreen() {
       }
 
       const savedTitle = product.name;
+      const trimmedCat = category.trim();
+      if (
+        trimmedCat &&
+        !customCategories.some((c) => c.trim().toLowerCase() === trimmedCat.toLowerCase())
+      ) {
+        await persistCategories([...customCategories, trimmedCat]);
+      }
       resetForm();
       if (!isEditing) {
         setLastSavedName(savedTitle);
@@ -341,6 +403,82 @@ export default function ProductsScreen() {
       notifyLocalChange();
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleAddCategory = async () => {
+    const t = newCatName.trim();
+    if (!t) return;
+    hapticLight();
+    await persistCategories([...availableCategories, t]);
+    setNewCatName('');
+  };
+
+  const handleRenameCategory = async (oldName: string, nextRaw: string) => {
+    const nextName = nextRaw.trim();
+    if (!nextName) return;
+    hapticLight();
+
+    const updatedList = availableCategories.map((c) =>
+      c.toLowerCase() === oldName.toLowerCase() ? nextName : c,
+    );
+    await persistCategories(updatedList);
+
+    const ts = nowIso();
+    let touchedAny = false;
+    for (const p of products) {
+      if ((p.category ?? '').trim().toLowerCase() === oldName.toLowerCase()) {
+        const updatedProduct: Product = {
+          id: p.id,
+          slug: p.slug,
+          name: p.name,
+          category: nextName,
+          description: p.description ?? null,
+          cost_price: p.cost_price ?? null,
+          image_url: p.image_url ?? null,
+          local_image_uri: p.local_image_uri ?? null,
+          is_available: p.is_available,
+          is_archived: p.is_archived,
+          created_at: p.created_at,
+          updated_at: ts,
+          deleted_at: null,
+          _pending: true,
+        };
+        await localDb.put('products', updatedProduct);
+        await localDb.enqueueMutation({
+          idempotency_key: generateUuid(),
+          entity: 'products',
+          action: 'update',
+          record_id: p.id,
+          updated_at: ts,
+          data: updatedProduct,
+        });
+        touchedAny = true;
+      }
+    }
+
+    if (activeCategory.toLowerCase() === oldName.toLowerCase()) {
+      setActiveCategory(nextName);
+    }
+    if (category.trim().toLowerCase() === oldName.toLowerCase()) {
+      setCategory(nextName);
+    }
+    setEditingCatOld(null);
+    setEditingCatValue('');
+    if (touchedAny) {
+      notifyLocalChange();
+    }
+  };
+
+  const handleDeleteCategory = async (catName: string) => {
+    hapticLight();
+    const next = availableCategories.filter((c) => c.toLowerCase() !== catName.toLowerCase());
+    await persistCategories(next);
+    if (activeCategory.toLowerCase() === catName.toLowerCase()) {
+      setActiveCategory('All');
+    }
+    if (category.trim().toLowerCase() === catName.toLowerCase()) {
+      setCategory('');
     }
   };
 
@@ -435,10 +573,13 @@ export default function ProductsScreen() {
             style={styles.searchInput}
           />
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.catScroll}>
-            {(['All', ...PRODUCT_CATEGORIES] as const).map((cat) => (
+            {(['All', ...availableCategories] as const).map((cat) => (
               <Pressable
                 key={cat}
-                onPress={() => setActiveCategory(cat)}
+                onPress={() => {
+                  hapticLight();
+                  setActiveCategory(cat);
+                }}
                 style={[styles.filterChip, activeCategory === cat && styles.filterChipActive]}
               >
                 <Text style={[styles.filterText, activeCategory === cat && styles.filterTextActive]}>
@@ -446,6 +587,19 @@ export default function ProductsScreen() {
                 </Text>
               </Pressable>
             ))}
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setEditingCatOld(null);
+                setManageCatsOpen(true);
+              }}
+              style={[styles.filterChip, styles.manageCatChip]}
+              accessibilityRole="button"
+              accessibilityLabel="Manage categories"
+            >
+              <Ionicons name="add-circle-outline" size={14} color={theme.accent} />
+              <Text style={[styles.filterText, { color: theme.accent }]}>Edit</Text>
+            </Pressable>
           </ScrollView>
         </View>
 
@@ -583,11 +737,21 @@ export default function ProductsScreen() {
                 />
 
                 <Text style={styles.sectionLbl}>Category</Text>
+                <TextInput
+                  value={category}
+                  onChangeText={setCategory}
+                  placeholder="Type new category or pick below"
+                  placeholderTextColor={theme.muted}
+                  style={styles.input}
+                />
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
-                  {PRODUCT_CATEGORIES.map((cat) => (
+                  {availableCategories.map((cat) => (
                     <Pressable
                       key={cat}
-                      onPress={() => setCategory(category === cat ? '' : cat)}
+                      onPress={() => {
+                        hapticLight();
+                        setCategory(category === cat ? '' : cat);
+                      }}
                       style={[styles.filterChip, category === cat && styles.filterChipActive]}
                     >
                       <Text style={[styles.filterText, category === cat && styles.filterTextActive]}>
@@ -721,6 +885,113 @@ export default function ProductsScreen() {
           </KeyboardAvoidingView>
         </Modal>
 
+        <Modal
+          visible={manageCatsOpen}
+          transparent
+          animationType="fade"
+          onRequestClose={() => {
+            setEditingCatOld(null);
+            setManageCatsOpen(false);
+          }}
+        >
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+            style={styles.modalBg}
+          >
+            <View style={[styles.modalCard, { margin: 18, maxHeight: '80%' }]}>
+              <View style={styles.headerBetween}>
+                <Text style={styles.modalTitle}>Manage Categories</Text>
+                <AppButton
+                  icon="close"
+                  variant="icon"
+                  onPress={() => {
+                    setEditingCatOld(null);
+                    setManageCatsOpen(false);
+                  }}
+                  accessibilityLabel="Close categories"
+                />
+              </View>
+
+              <View style={styles.addCatRow}>
+                <TextInput
+                  value={newCatName}
+                  onChangeText={setNewCatName}
+                  placeholder="New category name..."
+                  placeholderTextColor={theme.muted}
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <AppButton
+                  label="Add"
+                  compact
+                  disabled={!newCatName.trim()}
+                  onPress={handleAddCategory}
+                />
+              </View>
+
+              <ScrollView contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+                {availableCategories.map((cat) => {
+                  const isEditingThis = editingCatOld === cat;
+                  return (
+                    <View key={cat} style={styles.catManageRow}>
+                      {isEditingThis ? (
+                        <>
+                          <TextInput
+                            value={editingCatValue}
+                            onChangeText={setEditingCatValue}
+                            placeholder="Category name"
+                            placeholderTextColor={theme.muted}
+                            style={[styles.input, { flex: 1 }]}
+                            autoFocus
+                          />
+                          <AppButton
+                            icon="checkmark"
+                            variant="icon"
+                            iconColor={theme.success}
+                            disabled={!editingCatValue.trim()}
+                            onPress={() => handleRenameCategory(cat, editingCatValue)}
+                            accessibilityLabel={`Save ${cat}`}
+                          />
+                          <AppButton
+                            icon="close"
+                            variant="icon"
+                            onPress={() => {
+                              setEditingCatOld(null);
+                              setEditingCatValue('');
+                            }}
+                            accessibilityLabel="Cancel rename"
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <Text style={styles.catManageName}>{cat}</Text>
+                          <AppButton
+                            icon="create-outline"
+                            variant="icon"
+                            iconColor={theme.ink}
+                            onPress={() => {
+                              hapticLight();
+                              setEditingCatOld(cat);
+                              setEditingCatValue(cat);
+                            }}
+                            accessibilityLabel={`Rename ${cat}`}
+                          />
+                          <AppButton
+                            icon="trash-outline"
+                            variant="icon"
+                            iconColor={theme.danger}
+                            onPress={() => handleDeleteCategory(cat)}
+                            accessibilityLabel={`Delete ${cat}`}
+                          />
+                        </>
+                      )}
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          </KeyboardAvoidingView>
+        </Modal>
+
         <ConfirmDialog
           visible={Boolean(deleteTarget)}
           title="Delete Product?"
@@ -755,6 +1026,20 @@ const styles = StyleSheet.create({
   searchInput: { ...glassCard, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 11, fontSize: 14, color: theme.ink },
   catScroll: { gap: 6, paddingVertical: 2 },
   filterChip: { ...glassPill, paddingHorizontal: 13, paddingVertical: 7 },
+  manageCatChip: { flexDirection: 'row', alignItems: 'center', gap: 4, borderStyle: 'dashed' },
+  addCatRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  catManageRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 14,
+    backgroundColor: 'rgba(247, 233, 178, 0.08)',
+    borderWidth: 1,
+    borderColor: 'rgba(247, 233, 178, 0.16)',
+  },
+  catManageName: { flex: 1, fontSize: 14, fontWeight: '600', color: theme.ink },
   filterChipActive: { ...glassPillActive },
   filterText: { fontSize: 12, fontWeight: '600', color: theme.muted },
   filterTextActive: { color: '#FFFFFF' },
