@@ -114,8 +114,74 @@ export class SyncManager {
     this.refreshPendingCount().catch(() => {});
   }
 
+  /**
+   * Re-enqueues any missing parent customer/order records that exist locally so
+   * orphaned child mutations in the outbox can sync cleanly without 23503 errors.
+   */
+  private async healMissingParents(): Promise<void> {
+    const pending = await localDb.getPendingMutations();
+    const queuedCustomers = new Set(
+      pending.filter((m) => m.entity === 'customers' && m.action !== 'delete').map((m) => m.record_id),
+    );
+    const queuedOrders = new Set(
+      pending.filter((m) => m.entity === 'orders' && m.action !== 'delete').map((m) => m.record_id),
+    );
+
+    const neededCustomerIds = new Set<string>();
+    const neededOrderIds = new Set<string>();
+
+    for (const m of pending) {
+      if (m.entity === 'orders' && m.action !== 'delete' && m.data?.customer_id) {
+        const cid = String(m.data.customer_id);
+        if (!queuedCustomers.has(cid)) neededCustomerIds.add(cid);
+      }
+      if (
+        (m.entity === 'order_items' || m.entity === 'order_fulfillment_steps' || m.entity === 'payments') &&
+        m.action !== 'delete' &&
+        m.data?.order_id
+      ) {
+        const oid = String(m.data.order_id);
+        if (!queuedOrders.has(oid)) neededOrderIds.add(oid);
+      }
+    }
+
+    for (const oid of neededOrderIds) {
+      const localOrder = await localDb.getById<any>('orders', oid);
+      if (localOrder) {
+        if (localOrder.customer_id && !queuedCustomers.has(String(localOrder.customer_id))) {
+          neededCustomerIds.add(String(localOrder.customer_id));
+        }
+        await localDb.enqueueMutation({
+          idempotency_key: generateUuid(),
+          entity: 'orders',
+          action: 'create',
+          record_id: localOrder.id,
+          updated_at: localOrder.updated_at || new Date().toISOString(),
+          data: localOrder,
+        });
+        queuedOrders.add(localOrder.id);
+      }
+    }
+
+    for (const cid of neededCustomerIds) {
+      const localCustomer = await localDb.getById<any>('customers', cid);
+      if (localCustomer) {
+        await localDb.enqueueMutation({
+          idempotency_key: generateUuid(),
+          entity: 'customers',
+          action: 'create',
+          record_id: localCustomer.id,
+          updated_at: localCustomer.updated_at || new Date().toISOString(),
+          data: localCustomer,
+        });
+        queuedCustomers.add(localCustomer.id);
+      }
+    }
+  }
+
   async retryFailed(token: string | null): Promise<void> {
     await localDb.retryFailed();
+    await this.healMissingParents().catch(() => {});
     await this.refreshPendingCount();
     if (token) {
       await this.syncNow(token);
@@ -144,6 +210,19 @@ export class SyncManager {
     let inFlightKeys: string[] = [];
 
     try {
+      // One-time automatic self-heal retry for previously exhausted outbox items
+      const autoRetryDone = await localDb.getMeta('auto_retry_v2').catch(() => null);
+      if (autoRetryDone !== 'done') {
+        const currentFailed = await localDb.getFailedCount().catch(() => 0);
+        if (currentFailed > 0) {
+          await localDb.setMeta('auto_retry_v2', 'done').catch(() => {});
+          await localDb.retryFailed().catch(() => {});
+          await this.healMissingParents().catch(() => {});
+        } else {
+          await localDb.setMeta('auto_retry_v2', 'done').catch(() => {});
+        }
+      }
+
       // 1. Push queued JSON outbox mutations in strict parent-before-child batches (idempotent + LWW)
       const pendingMutations = (await localDb.getPendingMutations()).sort((a, b) => {
         const orderA = ENTITY_PUSH_ORDER[a.entity] ?? 99;

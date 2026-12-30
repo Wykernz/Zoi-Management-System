@@ -562,4 +562,71 @@ class DeltaSyncApiTest extends TestCase
         $this->assertSame(1, \App\Models\OrderFulfillmentStep::where('order_id', $order->id)->where('step_key', 'order_verified')->count());
         $this->assertTrue((bool) \App\Models\OrderFulfillmentStep::find($serverStepId)->is_completed);
     }
+
+    public function test_order_item_with_missing_product_fk_and_local_owner_user_id_syncs_cleanly(): void
+    {
+        $ts = now()->toIso8601ZuluString();
+        $customerId = (string) Str::uuid();
+        $orderId = (string) Str::uuid();
+        $itemId = (string) Str::uuid();
+        $missingProductId = (string) Str::uuid();
+        $missingVariantId = (string) Str::uuid();
+
+        $res = $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => 'sh-cust-1',
+                    'entity' => 'customers',
+                    'action' => 'create',
+                    'id' => $customerId,
+                    'updated_at' => $ts,
+                    'data' => ['name' => 'Local Mode Buyer'],
+                ],
+                [
+                    'idempotency_key' => 'sh-order-1',
+                    'entity' => 'orders',
+                    'action' => 'create',
+                    'id' => $orderId,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_reference' => 'Order 1',
+                        'customer_id' => $customerId,
+                        'created_by' => 'local-owner',
+                        'fulfillment_type' => 'delivery',
+                        'requested_date' => now()->toDateString(),
+                        'total_amount' => 600,
+                    ],
+                ],
+                [
+                    'idempotency_key' => 'sh-item-1',
+                    'entity' => 'order_items',
+                    'action' => 'create',
+                    'id' => $itemId,
+                    'updated_at' => $ts,
+                    'data' => [
+                        'order_id' => $orderId,
+                        'product_id' => $missingProductId,
+                        'product_variant_id' => $missingVariantId,
+                        'product_name_snapshot' => 'Deleted Cake',
+                        'variant_name_snapshot' => 'Regular',
+                        'unit_price' => 600,
+                        'quantity' => 1,
+                        'line_total' => 600,
+                    ],
+                ],
+            ],
+        ]);
+
+        $res->assertOk();
+        $res->assertJsonPath('results.0.status', 'accepted');
+        $res->assertJsonPath('results.1.status', 'accepted');
+        $res->assertJsonPath('results.2.status', 'accepted');
+        $this->assertDatabaseHas('order_items', [
+            'id' => $itemId,
+            'order_id' => $orderId,
+            'product_id' => null,
+            'product_variant_id' => null,
+            'product_name_snapshot' => 'Deleted Cake',
+        ]);
+    }
 }

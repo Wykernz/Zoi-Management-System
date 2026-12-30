@@ -130,6 +130,17 @@ class SyncService
             }
         }
 
+        // Pre-load existing product / variant UUIDs when order_items are present so stale nullable FKs never trigger 23503
+        $hasOrderItemMutations = isset($idsByEntity['order_items']);
+        /** @var array<string, true> $validProductIds */
+        $validProductIds = $hasOrderItemMutations
+            ? array_fill_keys(Product::withTrashed()->pluck('id')->map(fn ($id) => (string) $id)->all(), true)
+            : [];
+        /** @var array<string, true> $validVariantIds */
+        $validVariantIds = $hasOrderItemMutations
+            ? array_fill_keys(ProductVariant::withTrashed()->pluck('id')->map(fn ($id) => (string) $id)->all(), true)
+            : [];
+
         // 5. Partition into: (a) immediate validation/duplicate results, (b) non-order mutations, (c) per-order bundles
         /** @var array<int, array<string, mixed>> $resultsByIndex */
         $resultsByIndex = [];
@@ -289,7 +300,7 @@ class SyncService
             }
 
             try {
-                $res = DB::transaction(function () use ($item, $actor, &$recordCache, &$usedOrderRefs, &$nextOrderNum) {
+                $res = DB::transaction(function () use ($item, $actor, &$recordCache, &$usedOrderRefs, &$nextOrderNum, &$validProductIds, &$validVariantIds) {
                     $paymentIds = [];
 
                     return $this->applyMutation(
@@ -304,9 +315,17 @@ class SyncService
                         $recordCache,
                         $usedOrderRefs,
                         $nextOrderNum,
-                        $paymentIds
+                        $paymentIds,
+                        $validProductIds,
+                        $validVariantIds
                     );
                 });
+
+                if ($entity === 'products' && $item['action'] !== 'delete') {
+                    $validProductIds[$item['id']] = true;
+                } elseif ($entity === 'product_variants' && $item['action'] !== 'delete') {
+                    $validVariantIds[$item['id']] = true;
+                }
 
                 $resultsByIndex[$idx] = $res;
                 $seenInBatch[$item['idempotency_key']] = $res;
@@ -367,14 +386,18 @@ class SyncService
                 $actor,
                 &$recordCache,
                 &$usedOrderRefs,
-                &$nextOrderNum
+                &$nextOrderNum,
+                &$validProductIds,
+                &$validVariantIds
             ) {
                 return DB::transaction(function () use (
                     $bundleEntries,
                     $actor,
                     &$recordCache,
                     &$usedOrderRefs,
-                    &$nextOrderNum
+                    &$nextOrderNum,
+                    &$validProductIds,
+                    &$validVariantIds
                 ) {
                     $localResults = [];
                     $paymentOrderIds = [];
@@ -393,7 +416,9 @@ class SyncService
                             $recordCache,
                             $usedOrderRefs,
                             $nextOrderNum,
-                            $paymentOrderIds
+                            $paymentOrderIds,
+                            $validProductIds,
+                            $validVariantIds
                         );
                         $localResults[$be['index']] = [
                             'item' => $item,
@@ -528,6 +553,8 @@ class SyncService
      * @param  array<string, array<string, Model>>  $recordCache
      * @param  array<string, string>  $usedOrderRefs
      * @param  array<string, true>  $paymentOrderIds
+     * @param  array<string, true>  $validProductIds
+     * @param  array<string, true>  $validVariantIds
      * @return array<string, mixed>
      */
     private function applyMutation(
@@ -542,7 +569,9 @@ class SyncService
         array &$recordCache,
         array &$usedOrderRefs,
         int &$nextOrderNum,
-        array &$paymentOrderIds
+        array &$paymentOrderIds,
+        array &$validProductIds,
+        array &$validVariantIds
     ): array {
         /** @var Model|null $existing */
         $existing = $recordCache[$entity][$recordId] ?? null;
@@ -596,6 +625,32 @@ class SyncService
         $fillable = (new $modelClass)->getFillable();
         $payload = array_intersect_key($data, array_flip($fillable));
         $payload['id'] = $existing ? (string) $existing->getKey() : $recordId;
+
+        // Sanitize non-UUID user FK fields (e.g., 'local-owner' created in offline Local-Only mode)
+        foreach (['created_by', 'recorded_by'] as $userFk) {
+            if (array_key_exists($userFk, $payload) && $payload[$userFk] !== null && ! Str::isUuid((string) $payload[$userFk])) {
+                $payload[$userFk] = $actor->id;
+            }
+        }
+        if (array_key_exists('completed_by', $payload) && $payload['completed_by'] !== null && ! Str::isUuid((string) $payload['completed_by'])) {
+            $payload['completed_by'] = ! empty($payload['is_completed']) ? $actor->id : null;
+        }
+
+        // Preserve order_items snapshot even if referenced product/variant was deleted or not yet synced
+        if ($entity === 'order_items') {
+            if (! empty($payload['product_id'])) {
+                $pid = (string) $payload['product_id'];
+                if (! Str::isUuid($pid) || (! isset($validProductIds[$pid]) && ! isset($recordCache['products'][$pid]))) {
+                    $payload['product_id'] = null;
+                }
+            }
+            if (! empty($payload['product_variant_id'])) {
+                $vid = (string) $payload['product_variant_id'];
+                if (! Str::isUuid($vid) || (! isset($validVariantIds[$vid]) && ! isset($recordCache['product_variants'][$vid]))) {
+                    $payload['product_variant_id'] = null;
+                }
+            }
+        }
 
         if ($entity === 'products' && empty($payload['slug'])) {
             $payload['slug'] = Str::slug((string) ($payload['name'] ?? 'product')).'-'.substr($recordId, 0, 8);
