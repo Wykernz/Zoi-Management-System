@@ -119,6 +119,20 @@ npm run build:pwa
 
 ---
 
+## Sync Architecture & PgBouncer Runbook
+
+- **Local-First Outbox (`mobile/src/db/`, `mobile/src/sync/`):** Every write commits immediately to SQLite (`expo-sqlite` WAL) or IndexedDB (`dexie`) with a client UUID, `idempotency_key`, and outbox state (`pending` → `syncing` → `synced` / `failed`).
+- **Real-Time Online Sync:** Local mutations push with a **300ms** coalesced debounce; `NetInfo` + `AppState` reconnect listeners flush on resume (`350ms`); foreground delta pulls run every **12s** while active/visible (paused in background).
+- **ACID Bundle Safety & PgBouncer (port `6543`):**
+  - `PDO::ATTR_EMULATE_PREPARES=true` on `pgsql` for Supabase Transaction Mode compatibility.
+  - Strict parent-before-child ordering (`customers → products → product_variants → orders → order_items → order_fulfillment_steps → payments → expenses → inventory_items`).
+  - Each order bundle runs in its own isolated `DB::transaction()` so one error never cascades (`25P02`) or leaves orphan rows (`23503`).
+  - Duplicate offline `"Order 1"` labels auto-resolve to the next free label, with a one-time concurrent `23505` retry using `ORD-YYYYMMDD-XXXXXX`.
+  - Correlated `X-Request-Id` headers and structured `sync.push.*` / `sync.pull.*` logs capture server timing without ever leaking raw `SQLSTATE` dumps to the UI.
+- **Quick Recovery:** If an offline device shows `Needs retry`, tap the status pill → **Retry Failed** (automatically resets attempts and re-enqueues any missing local parent customer/order records).
+
+---
+
 ## Deployment & Security Notes
 
 - Full deployment instructions are in [DEPLOYMENT.md](DEPLOYMENT.md).

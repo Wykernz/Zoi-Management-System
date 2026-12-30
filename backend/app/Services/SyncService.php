@@ -15,6 +15,7 @@ use App\Models\ProductVariant;
 use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -157,6 +158,7 @@ class SyncService
         ];
 
         $nowTimestamp = now()->format('Y-m-d H:i:s');
+        $touchedProductCatalog = false;
 
         /** @var list<array{index: int, item: array<string, mixed>}> $nonOrderItems */
         $nonOrderItems = [];
@@ -326,6 +328,9 @@ class SyncService
                     $validProductIds[$item['id']] = true;
                 } elseif ($entity === 'product_variants' && $item['action'] !== 'delete') {
                     $validVariantIds[$item['id']] = true;
+                }
+                if ($entity === 'products' || $entity === 'product_variants') {
+                    $touchedProductCatalog = true;
                 }
 
                 $resultsByIndex[$idx] = $res;
@@ -500,6 +505,10 @@ class SyncService
         // 8. Batch-insert idempotency keys for accepted/validation results in ONE query
         if ($keysToInsert !== []) {
             IdempotencyKey::insertOrIgnore($keysToInsert);
+        }
+
+        if ($touchedProductCatalog) {
+            Cache::forever('products_catalog_v', ((int) Cache::get('products_catalog_v', 1)) + 1);
         }
 
         ksort($resultsByIndex);

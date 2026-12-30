@@ -17,8 +17,8 @@ class ExpenseController extends Controller
 
         $expenses = Expense::query()
             ->when($category !== '', fn ($q) => $q->where('category', $category))
-            ->when($dateFrom !== '', fn ($q) => $q->whereDate('expense_date', '>=', $dateFrom))
-            ->when($dateTo !== '', fn ($q) => $q->whereDate('expense_date', '<=', $dateTo))
+            ->when($dateFrom !== '', fn ($q) => $q->where('expense_date', '>=', $dateFrom))
+            ->when($dateTo !== '', fn ($q) => $q->where('expense_date', '<=', $dateTo))
             ->latest('expense_date')
             ->paginate(30);
 

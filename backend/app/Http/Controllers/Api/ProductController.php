@@ -9,6 +9,7 @@ use App\Http\Resources\ProductResource;
 use App\Models\Product;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -18,6 +19,43 @@ class ProductController extends Controller
     {
         $search = trim((string) $request->string('search'));
         $category = trim((string) $request->string('category'));
+        $useCursor = $request->has('cursor');
+
+        if ($useCursor) {
+            $cursorProducts = Product::with('variants')
+                ->when($search !== '', function ($q) use ($search) {
+                    $q->where(function ($sub) use ($search) {
+                        $sub->where('name', 'like', "%{$search}%")
+                            ->orWhere('description', 'like', "%{$search}%")
+                            ->orWhere('category', 'like', "%{$search}%");
+                    });
+                })
+                ->when($category !== '' && strtolower($category) !== 'all', function ($q) use ($category) {
+                    $q->where('category', $category);
+                })
+                ->orderBy('name')
+                ->orderBy('id')
+                ->cursorPaginate(50);
+
+            return ProductResource::collection($cursorProducts)
+                ->response()
+                ->header('Cache-Control', 'private, max-age=15');
+        }
+
+        $isUnfilteredFirstPage = $search === ''
+            && ($category === '' || strtolower($category) === 'all')
+            && (int) $request->integer('page', 1) === 1;
+
+        if ($isUnfilteredFirstPage) {
+            $version = (int) Cache::get('products_catalog_v', 1);
+            $payload = Cache::remember("products_catalog_p1_v{$version}", 60, function () {
+                $products = Product::with('variants')->orderBy('name')->paginate(50);
+
+                return ProductResource::collection($products)->response()->getData(true);
+            });
+
+            return response()->json($payload)->header('Cache-Control', 'private, max-age=15');
+        }
 
         $products = Product::with('variants')
             ->when($search !== '', function ($q) use ($search) {
@@ -33,7 +71,9 @@ class ProductController extends Controller
             ->orderBy('name')
             ->paginate(50);
 
-        return ProductResource::collection($products)->response();
+        return ProductResource::collection($products)
+            ->response()
+            ->header('Cache-Control', 'private, max-age=15');
     }
 
     public function store(StoreProductRequest $request): JsonResponse
@@ -69,6 +109,8 @@ class ProductController extends Controller
 
             return $product->load('variants');
         });
+
+        $this->bumpCatalogCache();
 
         return (new ProductResource($product))->response()->setStatusCode(201);
     }
@@ -128,6 +170,8 @@ class ProductController extends Controller
             }
         });
 
+        $this->bumpCatalogCache();
+
         return (new ProductResource($product->fresh('variants')))->response();
     }
 
@@ -138,7 +182,15 @@ class ProductController extends Controller
             $product->delete();
         });
 
+        $this->bumpCatalogCache();
+
         return response()->json(['message' => 'Product deleted.', 'id' => $product->id]);
+    }
+
+    private function bumpCatalogCache(): void
+    {
+        $next = ((int) Cache::get('products_catalog_v', 1)) + 1;
+        Cache::forever('products_catalog_v', $next);
     }
 
     private function uniqueSlug(string $name, ?string $ignoreId = null): string

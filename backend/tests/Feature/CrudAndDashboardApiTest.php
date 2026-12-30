@@ -222,4 +222,35 @@ class CrudAndDashboardApiTest extends TestCase
             'cost_price' => 120.50,
         ]);
     }
+
+    public function test_product_catalog_cache_invalidates_on_update_and_supports_cursor_pagination(): void
+    {
+        $createRes = $this->postJson('/api/products', [
+            'name' => 'Original Pastry',
+            'variants' => [
+                ['name' => 'Box of 6', 'price' => 250.00],
+            ],
+        ])->assertCreated();
+
+        $productId = $createRes->json('data.id');
+
+        // Prime cache
+        $this->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Original Pastry');
+
+        // Update invalidates versioned cache immediately
+        $this->putJson("/api/products/{$productId}", [
+            'name' => 'Updated Pastry',
+        ])->assertOk();
+
+        $this->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonPath('data.0.name', 'Updated Pastry');
+
+        // Cursor pagination endpoint works cleanly
+        $this->getJson('/api/products?cursor=')
+            ->assertOk()
+            ->assertJsonStructure(['data', 'meta' => ['next_cursor', 'prev_cursor']]);
+    }
 }
