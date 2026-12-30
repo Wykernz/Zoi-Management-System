@@ -31,6 +31,8 @@ type Listener = (snapshot: SyncSnapshot) => void;
 export class SyncManager {
   private isRunning = false;
   private isUploadingMedia = false;
+  private queuedFollowUpToken: string | null = null;
+  private consecutiveFailures = 0;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private listeners = new Set<Listener>();
@@ -69,16 +71,27 @@ export class SyncManager {
   }
 
   dispose() {
+    this.queuedFollowUpToken = null;
     this.clearDebounceTimer();
     this.clearRetryTimer();
+  }
+
+  private computeBackoffMs(): number {
+    const base = Math.min(300_000, 10_000 * Math.pow(2, this.consecutiveFailures));
+    const jitter = Math.floor(Math.random() * base * 0.25);
+    return base + jitter;
   }
 
   /**
    * Coalesces rapid local edits (e.g., checklist taps, multi-variant saves, or
    * NetInfo + AppState reconnect bursts) into a single batched network sync.
    */
-  scheduleSync(token: string | null, delayMs = 1200) {
+  scheduleSync(token: string | null, delayMs = 450) {
     if (!token) return;
+    if (this.isRunning) {
+      this.queuedFollowUpToken = token;
+      return;
+    }
     this.clearDebounceTimer();
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -86,12 +99,13 @@ export class SyncManager {
     }, delayMs);
   }
 
-  private scheduleRetry(token: string, delayMs = 20_000) {
+  private scheduleRetry(token: string, delayMs?: number) {
     this.clearRetryTimer();
+    const wait = delayMs ?? this.computeBackoffMs();
     this.retryTimer = setTimeout(() => {
       this.retryTimer = null;
       this.syncNow(token).catch(() => {});
-    }, delayMs);
+    }, wait);
   }
 
   async refreshPendingCount() {
@@ -194,7 +208,11 @@ export class SyncManager {
    * media transfers never block orders, products, or status updates.
    */
   async syncNow(token: string | null): Promise<void> {
-    if (!token || this.isRunning) return;
+    if (!token) return;
+    if (this.isRunning) {
+      this.queuedFollowUpToken = token;
+      return;
+    }
 
     this.clearDebounceTimer();
     this.clearRetryTimer();
@@ -264,9 +282,11 @@ export class SyncManager {
       const pendingTotal = mutCount + upCount;
       const nextStatus: SyncStatus = failedCount > 0 ? 'failed' : 'idle';
 
-      // Schedule gentle auto-retry only for items still in backoff (never infinite loops)
+      // Schedule jittered exponential backoff retry only for items still eligible
       if (mutCount > failedCount) {
-        this.scheduleRetry(token, 20_000);
+        this.scheduleRetry(token);
+      } else {
+        this.consecutiveFailures = 0;
       }
 
       this.emit({
@@ -292,6 +312,7 @@ export class SyncManager {
         err?.message?.includes('Failed to fetch') ||
         err?.status === undefined;
 
+      this.consecutiveFailures = Math.min(this.consecutiveFailures + 1, 6);
       const failedCount = await localDb.getFailedCount().catch(() => 0);
       this.emit({
         status: isNetwork ? 'offline' : failedCount > 0 ? 'failed' : 'error',
@@ -301,6 +322,11 @@ export class SyncManager {
     } finally {
       clearTimeout(wakingTimer);
       this.isRunning = false;
+      if (this.queuedFollowUpToken) {
+        const followToken = this.queuedFollowUpToken;
+        this.queuedFollowUpToken = null;
+        this.scheduleSync(followToken, 300);
+      }
     }
   }
 

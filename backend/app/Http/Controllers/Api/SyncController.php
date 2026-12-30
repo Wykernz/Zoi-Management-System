@@ -25,10 +25,12 @@ class SyncController extends Controller
     {
         $validated = $request->validate([
             'since' => ['nullable', 'date'],
+            'updated_since' => ['nullable', 'date'],
         ]);
 
-        $response = $this->syncService->pull($validated['since'] ?? null);
+        $since = $validated['since'] ?? $validated['updated_since'] ?? null;
+        $response = $this->syncService->pull($since);
 
-        return response()->json($response);
+        return response()->json($response)->header('Cache-Control', 'private, no-store');
     }
 }

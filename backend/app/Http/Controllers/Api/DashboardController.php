@@ -9,11 +9,12 @@ use App\Models\Expense;
 use App\Models\InventoryItem;
 use App\Models\Order;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class DashboardController extends Controller
 {
-    public function __invoke(): JsonResponse
+    public function __invoke(Request $request): JsonResponse
     {
         $now = now();
         $todayStart = $now->copy()->startOfDay()->format('Y-m-d H:i:s');
@@ -93,7 +94,7 @@ class DashboardController extends Controller
         $salesMonth = round((float) ($orderStats->sales_this_month ?? 0), 2);
         $expensesMonth = round((float) ($expenseStats->expenses_this_month ?? 0), 2);
 
-        return response()->json([
+        $response = response()->json([
             'kpis' => [
                 'sales_today' => round((float) ($orderStats->sales_today ?? 0), 2),
                 'sales_this_month' => $salesMonth,
@@ -117,5 +118,14 @@ class DashboardController extends Controller
                 ->limit(6)
                 ->get(),
         ]);
+
+        $etag = '"'.md5((string) $response->getContent()).'"';
+        $response->setEtag($etag);
+        $response->header('Cache-Control', 'private, max-age=5');
+        if ($request->headers->get('If-None-Match') === $etag) {
+            $response->setNotModified();
+        }
+
+        return $response;
     }
 }

@@ -627,4 +627,20 @@ class DeltaSyncApiTest extends TestCase
             'product_name_snapshot' => 'Deleted Cake',
         ]);
     }
+
+    public function test_pull_accepts_updated_since_alias_and_dashboard_supports_etag_304(): void
+    {
+        $ts = now()->subMinute()->toIso8601ZuluString();
+
+        $pull = $this->getJson('/api/sync/pull?updated_since='.urlencode($ts));
+        $pull->assertOk()->assertJsonStructure(['server_time', 'since', 'changes']);
+
+        $dash1 = $this->getJson('/api/dashboard');
+        $dash1->assertOk();
+        $etag = $dash1->headers->get('ETag');
+        $this->assertNotEmpty($etag);
+
+        $dash2 = $this->withHeaders(['If-None-Match' => $etag])->getJson('/api/dashboard');
+        $dash2->assertStatus(304);
+    }
 }

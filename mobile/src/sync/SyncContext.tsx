@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import { useAuth } from '@/auth/AuthContext';
 import { localDb } from '@/db';
 import { syncManager, type SyncSnapshot } from './SyncManager';
@@ -84,8 +85,23 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!token || !autoSyncEnabled) return;
     return subscribeReconnect(() => {
-      syncManager.scheduleSync(token, 500);
+      syncManager.scheduleSync(token, 350);
     });
+  }, [token, autoSyncEnabled]);
+
+  // Lightweight foreground polling fallback (30s) so updates from other devices arrive near-realtime
+  useEffect(() => {
+    if (!token || !autoSyncEnabled) return;
+    const interval = setInterval(() => {
+      const isForeground =
+        Platform.OS === 'web'
+          ? typeof document === 'undefined' || document.visibilityState === 'visible'
+          : AppState.currentState === 'active';
+      if (isForeground) {
+        syncManager.scheduleSync(token, 200);
+      }
+    }, 30_000);
+    return () => clearInterval(interval);
   }, [token, autoSyncEnabled]);
 
   const value = useMemo<SyncContextValue>(
