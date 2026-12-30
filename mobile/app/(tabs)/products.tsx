@@ -65,7 +65,7 @@ const ProductRow = React.memo(function ProductRow({
         <View style={styles.rowGap}>
           <Text style={styles.name}>{product.name}</Text>
           {product.category ? <Text style={styles.catBadge}>{product.category}</Text> : null}
-          {product._pending ? <Text style={styles.pending}>Pending</Text> : null}
+          {product._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
         </View>
         {product.description ? (
           <Text style={styles.desc} numberOfLines={2}>
@@ -738,7 +738,7 @@ export default function ProductsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
-  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   filterWrap: { paddingHorizontal: 16, gap: 8, paddingBottom: 6 },
   successBanner: {

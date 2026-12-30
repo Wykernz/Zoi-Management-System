@@ -22,6 +22,7 @@ import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
 import { useResponsive } from '@/utils/responsive';
+import { hapticLight } from '@/utils/haptics';
 import { captureImageFromCamera, pickImageFromGallery } from '@/utils/imageHelper';
 import {
   formatManilaDate,
@@ -172,7 +173,15 @@ export default function ExpensesScreen() {
           title="Expenses"
           subtitle={`This month: ${formatMoney(monthTotal)}`}
           right={
-            <Pressable onPress={() => setModalOpen(true)} style={styles.addBtn} accessibilityRole="button" accessibilityLabel="Log expense">
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setModalOpen(true);
+              }}
+              style={styles.addBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Log expense"
+            >
               <Ionicons name="add" size={18} color="#FFFFFF" />
               <Text style={styles.addBtnText}>Add</Text>
             </Pressable>
@@ -205,7 +214,7 @@ export default function ExpensesScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={styles.rowGap}>
                     <Text style={styles.name}>{e.description}</Text>
-                    {e._pending ? <Text style={styles.pending}>Pending</Text> : null}
+                    {e._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
                   </View>
                   <Text style={styles.meta}>
                     {e.category.toUpperCase()} · {formatManilaDate(e.expense_date)}
@@ -234,7 +243,10 @@ export default function ExpensesScreen() {
                 {CATEGORIES.map((cat) => (
                   <Pressable
                     key={cat}
-                    onPress={() => setCategory(cat)}
+                    onPress={() => {
+                      hapticLight();
+                      setCategory(cat);
+                    }}
                     style={[styles.catChip, category === cat && styles.catChipActive]}
                   >
                     <Text style={[styles.catText, category === cat && styles.catTextActive]}>
@@ -284,7 +296,7 @@ export default function ExpensesScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
-  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   body: { padding: 16, gap: 12, paddingBottom: 108 },
   empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },

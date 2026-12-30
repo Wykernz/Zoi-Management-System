@@ -21,6 +21,7 @@ import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
 import { useResponsive } from '@/utils/responsive';
+import { hapticLight } from '@/utils/haptics';
 import { formatMoney, glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { InventoryItem } from '@/types/models';
 
@@ -84,6 +85,7 @@ export default function InventoryScreen() {
   };
 
   const adjust = async (item: InventoryItem, delta: number) => {
+    hapticLight();
     const ts = nowIso();
     const next = Math.max(0, Math.round((Number(item.current_stock || 0) + delta) * 1000) / 1000);
     const updated: InventoryItem = { ...item, current_stock: next, updated_at: ts, _pending: true };
@@ -122,7 +124,15 @@ export default function InventoryScreen() {
           title="Inventory"
           subtitle="Ingredients & supplies"
           right={
-            <Pressable onPress={() => setModalOpen(true)} style={styles.addBtn} accessibilityRole="button" accessibilityLabel="Add inventory item">
+            <Pressable
+              onPress={() => {
+                hapticLight();
+                setModalOpen(true);
+              }}
+              style={styles.addBtn}
+              accessibilityRole="button"
+              accessibilityLabel="Add inventory item"
+            >
               <Ionicons name="add" size={18} color="#FFFFFF" />
               <Text style={styles.addBtnText}>Add</Text>
             </Pressable>
@@ -156,7 +166,7 @@ export default function InventoryScreen() {
                     <View style={styles.rowGap}>
                       <Text style={styles.name}>{item.name}</Text>
                       {isLow ? <Text style={styles.lowBadge}>Low Stock</Text> : null}
-                      {item._pending ? <Text style={styles.pending}>Pending</Text> : null}
+                      {item._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
                     </View>
                     <Text style={styles.meta}>
                       Reorder at {item.reorder_level} {item.unit} · {formatMoney(item.unit_cost)}/{item.unit}
@@ -219,7 +229,7 @@ export default function InventoryScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
-  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   body: { padding: 16, gap: 12, paddingBottom: 108 },
   empty: { textAlign: 'center', color: theme.muted, marginTop: 32, fontSize: 13 },

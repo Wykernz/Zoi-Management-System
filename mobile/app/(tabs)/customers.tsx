@@ -21,6 +21,7 @@ import { AppButton } from '@/components/AppButton';
 import { ConfirmDialog } from '@/components/ConfirmDialog';
 import { SkeletonCard } from '@/components/SkeletonCard';
 import { useResponsive } from '@/utils/responsive';
+import { hapticLight } from '@/utils/haptics';
 import { glassCard, glassCardDark, glassInput, glassModal, nowIso, theme } from '@/theme';
 import type { Customer } from '@/types/models';
 
@@ -51,6 +52,7 @@ export default function CustomersScreen() {
   }, [load, dataVersion]);
 
   const openCreate = () => {
+    hapticLight();
     setEditing(null);
     setName('');
     setPhone('');
@@ -61,6 +63,7 @@ export default function CustomersScreen() {
   };
 
   const openEdit = (c: Customer) => {
+    hapticLight();
     setEditing(c);
     setName(c.name);
     setPhone(c.phone ?? '');
@@ -178,7 +181,7 @@ export default function CustomersScreen() {
                 <View style={{ flex: 1 }}>
                   <View style={styles.rowGap}>
                     <Text style={styles.name}>{c.name}</Text>
-                    {c._pending ? <Text style={styles.pending}>Pending</Text> : null}
+                    {c._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
                   </View>
                   {metaText ? <Text style={styles.meta}>{metaText}</Text> : null}
                   {c.address ? <Text style={styles.addr}>{c.address}</Text> : null}
@@ -225,7 +228,7 @@ export default function CustomersScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
-  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 8, minHeight: 38 },
+  addBtn: { ...glassCardDark, flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 14, paddingVertical: 10, minHeight: 44 },
   addBtnText: { color: '#FFFFFF', fontSize: 12, fontWeight: '600' },
   searchWrap: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 4 },
   searchInput: { ...glassCard, borderRadius: 999, paddingHorizontal: 16, paddingVertical: 11, fontSize: 14, color: theme.ink },
