@@ -15,6 +15,7 @@ import { useRouter } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { useSync } from '@/sync/SyncContext';
 import { localDb } from '@/db';
+import { getStorageDiagnostics, type WebStorageDiagnostics } from '@/db/storageHealth';
 import { AppButton } from './AppButton';
 import { formatManilaDateTime, glassCardDark, glassModal, theme } from '@/theme';
 
@@ -44,6 +45,8 @@ export function SyncStatusBar() {
     failedCount,
     lastSyncedAt,
     lastError,
+    authExpired,
+    lastTiming,
     autoSyncEnabled,
     setAutoSyncEnabled,
     triggerSync,
@@ -51,6 +54,7 @@ export function SyncStatusBar() {
   } = useSync();
   const [open, setOpen] = useState(false);
   const [swReady, setSwReady] = useState<boolean | null>(null);
+  const [storageDiag, setStorageDiag] = useState<WebStorageDiagnostics | null>(null);
   const [failedItems, setFailedItems] = useState<Array<{ id: string; entity: string; error: string }>>([]);
 
   useEffect(() => {
@@ -68,6 +72,9 @@ export function SyncStatusBar() {
   useEffect(() => {
     if (open) {
       localDb.getFailedItems().then(setFailedItems).catch(() => setFailedItems([]));
+      if (Platform.OS === 'web') {
+        getStorageDiagnostics().then(setStorageDiag).catch(() => setStorageDiag(null));
+      }
     }
   }, [open, failedCount, status]);
 
@@ -197,6 +204,31 @@ export function SyncStatusBar() {
               </Text>
             ) : null}
 
+            {(lastTiming || storageDiag) ? (
+              <View style={styles.diagBox}>
+                <Text style={styles.diagTitle}>Sync Diagnostics</Text>
+                {lastTiming ? (
+                  <Text style={styles.diagText}>
+                    Queue {lastTiming.queue_wait_ms}ms · TTFB {lastTiming.ttfb_ms}ms · DB {lastTiming.db_ms}ms · Total {lastTiming.total_ms}ms
+                  </Text>
+                ) : null}
+                {storageDiag ? (
+                  <Text style={styles.diagText}>
+                    Storage: {storageDiag.persisted ? 'Persistent' : 'Best-effort'}
+                    {storageDiag.usageMb !== null && storageDiag.quotaMb !== null
+                      ? ` · ${storageDiag.usageMb} MB / ${storageDiag.quotaMb} MB`
+                      : ''}
+                    {` · ${storageDiag.standalone ? 'Standalone PWA' : 'Safari Tab'}`}
+                  </Text>
+                ) : null}
+                {storageDiag?.quotaError ? (
+                  <Text style={[styles.diagText, { color: theme.warning }]}>
+                    {storageDiag.quotaError}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
             {lastError && isCloudConnected ? (
               <View style={styles.errorBox}>
                 <Text style={styles.errorText}>{humanizeSyncError(lastError)}</Text>
@@ -217,6 +249,16 @@ export function SyncStatusBar() {
             <View style={styles.actions}>
               {isCloudConnected ? (
                 <>
+                  {authExpired ? (
+                    <AppButton
+                      label="Sign In Again"
+                      icon="log-in-outline"
+                      onPress={() => {
+                        setOpen(false);
+                        router.push('/login');
+                      }}
+                    />
+                  ) : null}
                   <AppButton
                     label="Disconnect"
                     variant="outline"
@@ -324,6 +366,16 @@ const styles = StyleSheet.create({
   toggleTitle: { fontSize: 13, fontWeight: '700', color: theme.ink },
   toggleSub: { fontSize: 11, color: theme.muted, marginTop: 2 },
   meta: { fontSize: 12, color: theme.muted },
+  diagBox: {
+    backgroundColor: 'rgba(15, 23, 42, 0.35)',
+    borderRadius: 12,
+    padding: 10,
+    gap: 3,
+    borderWidth: 1,
+    borderColor: 'rgba(191, 219, 254, 0.14)',
+  },
+  diagTitle: { fontSize: 11, fontWeight: '700', color: theme.ink },
+  diagText: { fontSize: 11, color: theme.muted, fontVariant: ['tabular-nums'] },
   errorBox: {
     backgroundColor: theme.dangerSoft,
     borderRadius: 12,

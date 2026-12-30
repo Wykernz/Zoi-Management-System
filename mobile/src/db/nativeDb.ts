@@ -1,6 +1,7 @@
 import * as SQLite from 'expo-sqlite';
 import * as FileSystem from 'expo-file-system';
 import type { LocalDatabase, PushResultItem } from './types';
+import { sanitizeOutboxPayload } from './storageHealth';
 import type {
   BaseRecord,
   OutboxMutation,
@@ -204,6 +205,7 @@ export const nativeDb: LocalDatabase = {
 
   async enqueueMutation(mutation): Promise<void> {
     const db = await getDb();
+    const cleanData = sanitizeOutboxPayload(mutation.data);
     await db.runAsync(
       `INSERT OR REPLACE INTO sync_outbox
        (idempotency_key, entity, action, record_id, data, updated_at, attempts, next_retry_at, last_error, created_at)
@@ -213,7 +215,7 @@ export const nativeDb: LocalDatabase = {
         mutation.entity,
         mutation.action,
         mutation.record_id,
-        JSON.stringify(mutation.data),
+        JSON.stringify(cleanData),
         mutation.updated_at,
         Date.now(),
       ],

@@ -61,16 +61,19 @@ class SyncService
      * - Safe for Supabase PgBouncer Transaction Mode (port 6543)
      *
      * @param  list<array<string, mixed>>  $mutations
-     * @return array{server_time: string, results: list<array<string, mixed>>}
+     * @return array{server_time: string, db_ms: int, results: list<array<string, mixed>>}
      */
     public function push(array $mutations, User $actor): array
     {
         if ($mutations === []) {
             return [
                 'server_time' => now()->toIso8601ZuluString(),
+                'db_ms' => 0,
                 'results' => [],
             ];
         }
+
+        $dbStartedAt = microtime(true);
 
         // 1. Batch-fetch all existing idempotency keys in ONE query
         $allKeys = [];
@@ -119,7 +122,9 @@ class SyncService
         // 4. Scope order_reference collision check and product/variant FK checks to incoming batch only
         /** @var array<string, string> $usedOrderRefs lowercase ref => order UUID */
         $usedOrderRefs = [];
-        $nextOrderNum = 1;
+        $nextOrderNum = null;
+        /** @var array<string, true> $newlyCreatedOrderIds */
+        $newlyCreatedOrderIds = [];
         if ($hasOrderMutations) {
             $incomingRefs = [];
             foreach ($mutations as $m) {
@@ -139,8 +144,6 @@ class SyncService
                     $usedOrderRefs[strtolower((string) $ref)] = (string) $id;
                 }
             }
-
-            $nextOrderNum = Order::withTrashed()->count() + 1;
         }
 
         // Scope product / variant FK validation to ONLY the UUIDs referenced by incoming order_items
@@ -336,26 +339,24 @@ class SyncService
             }
 
             try {
-                $res = DB::transaction(function () use ($item, $actor, &$recordCache, &$usedOrderRefs, &$nextOrderNum, &$validProductIds, &$validVariantIds) {
-                    $paymentIds = [];
-
-                    return $this->applyMutation(
-                        $item['entity'],
-                        self::ENTITIES[$item['entity']],
-                        $item['action'],
-                        $item['id'],
-                        $item['data'],
-                        $item['client_updated_at'],
-                        $actor,
-                        $item['idempotency_key'],
-                        $recordCache,
-                        $usedOrderRefs,
-                        $nextOrderNum,
-                        $paymentIds,
-                        $validProductIds,
-                        $validVariantIds
-                    );
-                });
+                $paymentIds = [];
+                $res = $this->applyMutation(
+                    $item['entity'],
+                    self::ENTITIES[$item['entity']],
+                    $item['action'],
+                    $item['id'],
+                    $item['data'],
+                    $item['client_updated_at'],
+                    $actor,
+                    $item['idempotency_key'],
+                    $recordCache,
+                    $usedOrderRefs,
+                    $nextOrderNum,
+                    $paymentIds,
+                    $validProductIds,
+                    $validVariantIds,
+                    $newlyCreatedOrderIds
+                );
 
                 if ($entity === 'products' && $item['action'] !== 'delete') {
                     $validProductIds[$item['id']] = true;
@@ -433,7 +434,8 @@ class SyncService
                 &$usedOrderRefs,
                 &$nextOrderNum,
                 &$validProductIds,
-                &$validVariantIds
+                &$validVariantIds,
+                &$newlyCreatedOrderIds
             ) {
                 return DB::transaction(function () use (
                     $bundleEntries,
@@ -442,7 +444,8 @@ class SyncService
                     &$usedOrderRefs,
                     &$nextOrderNum,
                     &$validProductIds,
-                    &$validVariantIds
+                    &$validVariantIds,
+                    &$newlyCreatedOrderIds
                 ) {
                     $localResults = [];
                     $paymentOrderIds = [];
@@ -463,7 +466,8 @@ class SyncService
                             $nextOrderNum,
                             $paymentOrderIds,
                             $validProductIds,
-                            $validVariantIds
+                            $validVariantIds,
+                            $newlyCreatedOrderIds
                         );
                         $localResults[$be['index']] = [
                             'item' => $item,
@@ -548,6 +552,7 @@ class SyncService
 
         return [
             'server_time' => now()->toIso8601ZuluString(),
+            'db_ms' => (int) round((microtime(true) - $dbStartedAt) * 1000),
             'results' => array_values($resultsByIndex),
         ];
     }
@@ -555,10 +560,11 @@ class SyncService
     /**
      * Return all records (including soft-deleted tombstones) changed after $since.
      *
-     * @return array{server_time: string, since: string|null, changes: array<string, list<array<string, mixed>>>}
+     * @return array{server_time: string, since: string|null, db_ms: int, changes: array<string, list<array<string, mixed>>>}
      */
     public function pull(?string $since = null): array
     {
+        $dbStartedAt = microtime(true);
         $sinceCarbon = $since ? Carbon::parse($since)->setTimezone((string) config('app.timezone', 'UTC')) : null;
         $changes = [];
 
@@ -597,6 +603,7 @@ class SyncService
         return [
             'server_time' => now()->toIso8601ZuluString(),
             'since' => $sinceCarbon?->toIso8601ZuluString(),
+            'db_ms' => (int) round((microtime(true) - $dbStartedAt) * 1000),
             'changes' => $changes,
         ];
     }
@@ -609,6 +616,7 @@ class SyncService
      * @param  array<string, true>  $paymentOrderIds
      * @param  array<string, true>  $validProductIds
      * @param  array<string, true>  $validVariantIds
+     * @param  array<string, true>  $newlyCreatedOrderIds
      * @return array<string, mixed>
      */
     private function applyMutation(
@@ -622,20 +630,23 @@ class SyncService
         string $idempotencyKey,
         array &$recordCache,
         array &$usedOrderRefs,
-        int &$nextOrderNum,
+        ?int &$nextOrderNum,
         array &$paymentOrderIds,
         array &$validProductIds,
-        array &$validVariantIds
+        array &$validVariantIds,
+        array &$newlyCreatedOrderIds
     ): array {
         /** @var Model|null $existing */
         $existing = $recordCache[$entity][$recordId] ?? null;
 
         // Avoid 23505 on unique (order_id, step_key) if client and server generated different UUIDs
+        // Skip this SELECT when the parent order was just inserted in the same push batch.
         if (
             $entity === 'order_fulfillment_steps'
             && ! $existing
             && ! empty($data['order_id'])
             && ! empty($data['step_key'])
+            && ! isset($newlyCreatedOrderIds[(string) $data['order_id']])
         ) {
             $existing = OrderFulfillmentStep::withTrashed()
                 ->where('order_id', (string) $data['order_id'])
@@ -723,6 +734,9 @@ class SyncService
                     || (isset($usedOrderRefs[strtolower($candidate)]) && $usedOrderRefs[strtolower($candidate)] !== $recordId);
 
                 if ($takenByOther) {
+                    if ($nextOrderNum === null) {
+                        $nextOrderNum = Order::withTrashed()->count() + 1;
+                    }
                     while (isset($usedOrderRefs[strtolower("Order {$nextOrderNum}")])) {
                         $nextOrderNum++;
                     }
@@ -765,6 +779,9 @@ class SyncService
             $record->setAttribute('updated_at', $dbTime);
             $record->timestamps = false;
             $record->save();
+            if ($entity === 'orders') {
+                $newlyCreatedOrderIds[$recordId] = true;
+            }
         }
 
         $recordCache[$entity][$recordId] = $record;

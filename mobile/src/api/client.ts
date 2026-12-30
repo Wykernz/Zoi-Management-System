@@ -9,6 +9,13 @@ function createRequestId(): string {
   return `zoi-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+export interface ApiTimingMeta {
+  ttfbMs: number;
+  dbMs: number;
+  totalMs: number;
+  requestId: string;
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -24,10 +31,10 @@ function isRetryableStatus(status: number): boolean {
   return status === 502 || status === 503 || status === 504;
 }
 
-export async function apiFetch<T>(
+async function apiFetchWithMeta<T>(
   path: string,
   options: RequestInit & { token?: string | null; timeoutMs?: number; retries?: number } = {},
-): Promise<T> {
+): Promise<{ data: T; meta: ApiTimingMeta }> {
   const { token, timeoutMs = 25_000, retries, headers, ...rest } = options;
   const method = (rest.method || 'GET').toUpperCase();
   const maxRetries = retries ?? (method === 'GET' ? 2 : 0);
@@ -37,6 +44,7 @@ export async function apiFetch<T>(
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const reqStart = Date.now();
 
     try {
       const mergedHeaders: Record<string, string> = {
@@ -59,8 +67,11 @@ export async function apiFetch<T>(
         signal: controller.signal,
       });
 
+      const ttfbMs = Date.now() - reqStart;
       const responseRequestId = res.headers.get('X-Request-Id') || requestId;
       const text = await res.text();
+      const totalMs = Date.now() - reqStart;
+
       let json: any = null;
       try {
         json = text ? JSON.parse(text) : null;
@@ -82,7 +93,20 @@ export async function apiFetch<T>(
         throw err;
       }
 
-      return json as T;
+      const dbHeader = res.headers.get('X-Server-Db-Ms');
+      const dbMs = Number.isFinite(Number(dbHeader)) && dbHeader !== null
+        ? Number(dbHeader)
+        : Number(json?.timing?.db_ms ?? 0);
+
+      return {
+        data: json as T,
+        meta: {
+          ttfbMs,
+          dbMs: Number.isFinite(dbMs) ? dbMs : 0,
+          totalMs,
+          requestId: responseRequestId,
+        },
+      };
     } catch (err: any) {
       lastError = err;
       const isTransient =
@@ -100,6 +124,14 @@ export async function apiFetch<T>(
   }
 
   throw lastError;
+}
+
+export async function apiFetch<T>(
+  path: string,
+  options: RequestInit & { token?: string | null; timeoutMs?: number; retries?: number } = {},
+): Promise<T> {
+  const { data } = await apiFetchWithMeta<T>(path, options);
+  return data;
 }
 
 export const apiClient = {
@@ -154,7 +186,7 @@ export const apiClient = {
     });
   },
 
-  syncPush(
+  async syncPush(
     token: string,
     mutations: Array<{
       idempotency_key: string;
@@ -164,9 +196,20 @@ export const apiClient = {
       updated_at: string;
       data: Record<string, any>;
     }>,
+    options?: { includePull?: boolean; pullSince?: string | null },
   ) {
-    return apiFetch<{
+    const body: Record<string, any> = { mutations };
+    if (options?.includePull) {
+      body.include_pull = true;
+      if (options.pullSince) {
+        body.pull_since = options.pullSince;
+      }
+    }
+
+    const { data, meta } = await apiFetchWithMeta<{
       server_time: string;
+      changes?: Partial<Record<SyncEntityName, BaseRecord[]>>;
+      timing?: { db_ms: number; total_ms: number };
       results: Array<{
         idempotency_key: string;
         entity: SyncEntityName;
@@ -178,17 +221,22 @@ export const apiClient = {
     }>('/api/sync/push', {
       method: 'POST',
       token,
-      body: JSON.stringify({ mutations }),
+      body: JSON.stringify(body),
       timeoutMs: 45_000,
     });
+
+    return { ...data, _timing: meta };
   },
 
-  syncPull(token: string, since?: string | null) {
+  async syncPull(token: string, since?: string | null) {
     const query = since ? `?since=${encodeURIComponent(since)}` : '';
-    return apiFetch<{
+    const { data, meta } = await apiFetchWithMeta<{
       server_time: string;
       since: string | null;
+      timing?: { db_ms: number; total_ms: number };
       changes: Partial<Record<SyncEntityName, BaseRecord[]>>;
     }>(`/api/sync/pull${query}`, { token, timeoutMs: 45_000 });
+
+    return { ...data, _timing: meta };
   },
 };

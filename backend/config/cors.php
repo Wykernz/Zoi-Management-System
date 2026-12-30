@@ -16,7 +16,7 @@ return [
 
     'allowed_headers' => ['Content-Type', 'Authorization', 'Accept', 'Origin', 'X-Requested-With', 'Idempotency-Key', 'X-Request-Id', 'If-None-Match'],
 
-    'exposed_headers' => ['Content-Length', 'X-Request-Id', 'ETag'],
+    'exposed_headers' => ['Content-Length', 'X-Request-Id', 'ETag', 'X-Server-Db-Ms', 'Server-Timing'],
 
     'max_age' => 86400,
 

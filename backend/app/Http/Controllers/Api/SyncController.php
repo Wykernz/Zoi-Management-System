@@ -22,7 +22,21 @@ class SyncController extends Controller
         $startedAt = microtime(true);
 
         $response = $this->syncService->push($request->validated('mutations'), $request->user());
+        $dbMs = (int) ($response['db_ms'] ?? 0);
+
+        if ($request->boolean('include_pull') || $request->filled('pull_since')) {
+            $pull = $this->syncService->pull($request->validated('pull_since'));
+            $response['changes'] = $pull['changes'];
+            $response['server_time'] = $pull['server_time'];
+            $dbMs += (int) ($pull['db_ms'] ?? 0);
+        }
+
         $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
+        $response['timing'] = [
+            'db_ms' => $dbMs,
+            'total_ms' => $durationMs,
+        ];
+        unset($response['db_ms']);
 
         $rejectedCount = 0;
         foreach ($response['results'] as $item) {
@@ -36,6 +50,7 @@ class SyncController extends Controller
             'user_id' => $request->user()?->id,
             'mutations_count' => count($response['results']),
             'rejected_count' => $rejectedCount,
+            'db_ms' => $dbMs,
             'duration_ms' => $durationMs,
         ];
 
@@ -48,6 +63,8 @@ class SyncController extends Controller
         return response()
             ->json($response)
             ->header('X-Request-Id', $requestId)
+            ->header('X-Server-Db-Ms', (string) $dbMs)
+            ->header('Server-Timing', "db;dur={$dbMs}, total;dur={$durationMs}")
             ->header('Cache-Control', 'private, no-store');
     }
 
@@ -63,18 +80,27 @@ class SyncController extends Controller
 
         $since = $validated['since'] ?? $validated['updated_since'] ?? null;
         $response = $this->syncService->pull($since);
+        $dbMs = (int) ($response['db_ms'] ?? 0);
         $durationMs = (int) round((microtime(true) - $startedAt) * 1000);
+        $response['timing'] = [
+            'db_ms' => $dbMs,
+            'total_ms' => $durationMs,
+        ];
+        unset($response['db_ms']);
 
         Log::info('sync.pull.ok', [
             'request_id' => $requestId,
             'user_id' => $request->user()?->id,
             'since' => $since,
+            'db_ms' => $dbMs,
             'duration_ms' => $durationMs,
         ]);
 
         return response()
             ->json($response)
             ->header('X-Request-Id', $requestId)
+            ->header('X-Server-Db-Ms', (string) $dbMs)
+            ->header('Server-Timing', "db;dur={$dbMs}, total;dur={$durationMs}")
             ->header('Cache-Control', 'private, no-store');
     }
 }

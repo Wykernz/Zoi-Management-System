@@ -24,6 +24,8 @@ class SyncPushRequest extends FormRequest
             'mutations.*.id' => ['required', 'string', 'max:64'],
             'mutations.*.updated_at' => ['nullable', 'date'],
             'mutations.*.data' => ['nullable', 'array'],
+            'pull_since' => ['nullable', 'date'],
+            'include_pull' => ['nullable', 'boolean'],
         ];
     }
 }

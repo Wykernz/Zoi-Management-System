@@ -26,6 +26,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     failedCount: 0,
     lastSyncedAt: null,
     lastError: null,
+    authExpired: false,
+    lastTiming: null,
     dataVersion: 0,
   });
 
@@ -64,10 +66,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
   }, [token]);
 
   const notifyLocalChange = useCallback(() => {
-    // Immediate 0ms local UI refresh; 300ms coalesced push for near-realtime online persistence
+    // Immediate 0ms local UI refresh; 120ms coalesced push for near-realtime online persistence
     syncManager.notifyLocalChange();
     if (token && autoSyncEnabled) {
-      syncManager.scheduleSync(token, 300);
+      syncManager.scheduleSync(token, 120);
     }
   }, [token, autoSyncEnabled]);
 
@@ -89,7 +91,8 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     });
   }, [token, autoSyncEnabled]);
 
-  // Lightweight foreground polling fallback (45s) so updates arrive cleanly without hammering cross-region API
+  // Lightweight foreground polling fallback (8s) so updates arrive quickly on iOS WebKit;
+  // SyncManager's single-flight lock guarantees polls never overlap.
   useEffect(() => {
     if (!token || !autoSyncEnabled) return;
     const interval = setInterval(() => {
@@ -98,9 +101,9 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
           ? typeof document === 'undefined' || document.visibilityState === 'visible'
           : AppState.currentState === 'active';
       if (isForeground) {
-        syncManager.scheduleSync(token, 200);
+        syncManager.scheduleSync(token, 150);
       }
-    }, 45_000);
+    }, 8_000);
     return () => clearInterval(interval);
   }, [token, autoSyncEnabled]);
 

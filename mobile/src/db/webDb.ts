@@ -1,5 +1,11 @@
 import Dexie, { type Table } from 'dexie';
 import type { LocalDatabase, PushResultItem } from './types';
+import {
+  clearQuotaError,
+  initWebStoragePersistence,
+  recordQuotaError,
+  sanitizeOutboxPayload,
+} from './storageHealth';
 import type {
   BaseRecord,
   OutboxMutation,
@@ -56,9 +62,57 @@ function tableFor(db: ZoiWebDatabase, entity: SyncEntityName): Table<BaseRecord,
   return db[entity];
 }
 
+function isQuotaError(err: unknown): boolean {
+  const name = (err as any)?.name || '';
+  const msg = String((err as any)?.message || '');
+  return name === 'QuotaExceededError' || msg.toLowerCase().includes('quota');
+}
+
+async function evictSyncedImagePreviews(): Promise<void> {
+  const db = getDb();
+  for (const entity of ['products', 'expenses'] as const) {
+    const field = entity === 'products' ? 'image_url' : 'receipt_url';
+    const localField = entity === 'products' ? 'local_image_uri' : 'local_receipt_uri';
+    const rows = await tableFor(db, entity).toArray();
+    const trimmed: BaseRecord[] = [];
+    for (const row of rows as Array<Record<string, any>>) {
+      if (row._pending === false && row[field] && typeof row[localField] === 'string' && row[localField].startsWith('data:')) {
+        const next = { ...row };
+        delete next[localField];
+        trimmed.push(next as BaseRecord);
+      }
+    }
+    if (trimmed.length > 0) {
+      await tableFor(db, entity).bulkPut(trimmed);
+    }
+  }
+}
+
+async function runWithQuotaRecovery<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    const res = await fn();
+    clearQuotaError();
+    return res;
+  } catch (err) {
+    if (!isQuotaError(err)) throw err;
+    try {
+      await evictSyncedImagePreviews();
+      const retried = await fn();
+      clearQuotaError();
+      return retried;
+    } catch (retryErr: any) {
+      recordQuotaError(
+        'Device storage is nearly full. Pending writes are kept safely—sync now or clear Safari cache.',
+      );
+      throw retryErr;
+    }
+  }
+}
+
 export const webDb: LocalDatabase = {
   async init() {
     await getDb().open();
+    initWebStoragePersistence().catch(() => {});
   },
 
   async list<T extends BaseRecord>(entity: SyncEntityName): Promise<T[]> {
@@ -73,12 +127,12 @@ export const webDb: LocalDatabase = {
   },
 
   async put<T extends BaseRecord>(entity: SyncEntityName, record: T): Promise<void> {
-    await tableFor(getDb(), entity).put(record);
+    await runWithQuotaRecovery(() => tableFor(getDb(), entity).put(record));
   },
 
   async bulkPut<T extends BaseRecord>(entity: SyncEntityName, records: T[]): Promise<void> {
     if (records.length === 0) return;
-    await tableFor(getDb(), entity).bulkPut(records);
+    await runWithQuotaRecovery(() => tableFor(getDb(), entity).bulkPut(records));
   },
 
   async applyServerChanges(changes): Promise<void> {
@@ -126,14 +180,18 @@ export const webDb: LocalDatabase = {
   },
 
   async enqueueMutation(mutation): Promise<void> {
-    await getDb().sync_outbox.put({
-      ...mutation,
-      status: 'pending',
-      attempts: 0,
-      next_retry_at: 0,
-      last_error: null,
-      created_at: Date.now(),
-    });
+    const cleanData = sanitizeOutboxPayload(mutation.data);
+    await runWithQuotaRecovery(() =>
+      getDb().sync_outbox.put({
+        ...mutation,
+        data: cleanData,
+        status: 'pending',
+        attempts: 0,
+        next_retry_at: 0,
+        last_error: null,
+        created_at: Date.now(),
+      }),
+    );
   },
 
   async getPendingMutations(): Promise<OutboxMutation[]> {
@@ -315,12 +373,14 @@ export const webDb: LocalDatabase = {
   },
 
   async enqueueUpload(upload): Promise<void> {
-    await getDb().pending_uploads.put({
-      ...upload,
-      attempts: 0,
-      next_retry_at: 0,
-      created_at: Date.now(),
-    });
+    await runWithQuotaRecovery(() =>
+      getDb().pending_uploads.put({
+        ...upload,
+        attempts: 0,
+        next_retry_at: 0,
+        created_at: Date.now(),
+      }),
+    );
   },
 
   async getPendingUploads(): Promise<PendingUpload[]> {

@@ -1,5 +1,6 @@
 import { apiClient } from '@/api/client';
 import { generateUuid, localDb } from '@/db';
+import { sanitizeOutboxPayload } from '@/db/storageHealth';
 import type { PendingUpload, SyncStatus } from '@/types/models';
 
 const PUSH_BATCH_SIZE = 50;
@@ -17,12 +18,22 @@ const ENTITY_PUSH_ORDER: Record<string, number> = {
   inventory_items: 9,
 };
 
+export interface SyncTimingMetrics {
+  queue_wait_ms: number;
+  ttfb_ms: number;
+  db_ms: number;
+  total_ms: number;
+  at: string;
+}
+
 export interface SyncSnapshot {
   status: SyncStatus;
   pendingCount: number;
   failedCount: number;
   lastSyncedAt: string | null;
   lastError: string | null;
+  authExpired: boolean;
+  lastTiming: SyncTimingMetrics | null;
   dataVersion: number;
 }
 
@@ -42,6 +53,8 @@ export class SyncManager {
     failedCount: 0,
     lastSyncedAt: null,
     lastError: null,
+    authExpired: false,
+    lastTiming: null,
     dataVersion: 0,
   };
 
@@ -217,7 +230,8 @@ export class SyncManager {
     this.clearDebounceTimer();
     this.clearRetryTimer();
     this.isRunning = true;
-    this.emit({ status: 'syncing', lastError: null });
+    const syncStartedAt = Date.now();
+    this.emit({ status: 'syncing', lastError: null, authExpired: false });
 
     const wakingTimer = setTimeout(() => {
       if (this.isRunning) {
@@ -239,14 +253,29 @@ export class SyncManager {
         }
       }
 
+      const lastPulledAt = await localDb.getMeta('last_pulled_at');
+
       // 1. Push queued JSON outbox mutations in strict parent-before-child batches (idempotent + LWW)
+      //    On the FINAL push batch, ask the server to inline delta pull changes (1 RTT instead of 2).
       const pendingMutations = (await localDb.getPendingMutations()).sort((a, b) => {
         const orderA = ENTITY_PUSH_ORDER[a.entity] ?? 99;
         const orderB = ENTITY_PUSH_ORDER[b.entity] ?? 99;
         return orderA - orderB || a.created_at - b.created_at;
       });
+
+      const queueWaitMs =
+        pendingMutations.length > 0 && pendingMutations[0].created_at
+          ? Math.max(0, syncStartedAt - pendingMutations[0].created_at)
+          : 0;
+
+      let totalTtfbMs = 0;
+      let totalDbMs = 0;
+      let serverTime: string | null = null;
+      let appliedInlinePull = false;
+
       for (let i = 0; i < pendingMutations.length; i += PUSH_BATCH_SIZE) {
         const batch = pendingMutations.slice(i, i + PUSH_BATCH_SIZE);
+        const isFinalBatch = i + PUSH_BATCH_SIZE >= pendingMutations.length;
         inFlightKeys = batch.map((m) => m.idempotency_key);
         await localDb.markMutationsSyncing(inFlightKeys);
         const pushRes = await apiClient.syncPush(
@@ -257,19 +286,35 @@ export class SyncManager {
             action: m.action,
             id: m.record_id,
             updated_at: m.updated_at,
-            data: m.data,
+            data: sanitizeOutboxPayload(m.data),
           })),
+          isFinalBatch ? { includePull: true, pullSince: lastPulledAt } : undefined,
         );
+
+        totalTtfbMs = Math.max(totalTtfbMs, pushRes._timing?.ttfbMs ?? 0);
+        totalDbMs += pushRes._timing?.dbMs ?? 0;
 
         await localDb.applyPushResults(pushRes.results);
         inFlightKeys = [];
+
+        if (isFinalBatch && pushRes.changes) {
+          await localDb.applyServerChanges(pushRes.changes);
+          serverTime = pushRes.server_time;
+          await localDb.setMeta('last_pulled_at', serverTime);
+          appliedInlinePull = true;
+        }
       }
 
-      // 2. Pull server delta changes since last cursor (1 single Postgres round-trip)
-      const lastPulledAt = await localDb.getMeta('last_pulled_at');
-      const pullRes = await apiClient.syncPull(token, lastPulledAt);
-      await localDb.applyServerChanges(pullRes.changes);
-      await localDb.setMeta('last_pulled_at', pullRes.server_time);
+      // 2. Fallback delta pull only when there were 0 pending mutations or older server omitted inline changes
+      if (!appliedInlinePull) {
+        const pullRes = await apiClient.syncPull(token, lastPulledAt);
+        totalTtfbMs = Math.max(totalTtfbMs, pullRes._timing?.ttfbMs ?? 0);
+        totalDbMs += pullRes._timing?.dbMs ?? 0;
+        await localDb.applyServerChanges(pullRes.changes);
+        serverTime = pullRes.server_time;
+        await localDb.setMeta('last_pulled_at', serverTime);
+      }
+
       if (shouldMarkAutoRetryDone) {
         await localDb.setMeta('auto_retry_v3', 'done').catch(() => {});
       }
@@ -282,6 +327,7 @@ export class SyncManager {
 
       const pendingTotal = mutCount + upCount;
       const nextStatus: SyncStatus = failedCount > 0 ? 'failed' : 'idle';
+      const totalMs = Date.now() - syncStartedAt;
 
       // Schedule jittered exponential backoff retry only for items still eligible
       if (mutCount > failedCount) {
@@ -294,8 +340,16 @@ export class SyncManager {
         status: nextStatus,
         pendingCount: pendingTotal,
         failedCount,
-        lastSyncedAt: pullRes.server_time,
+        lastSyncedAt: serverTime,
         lastError: failedCount > 0 ? `${failedCount} item(s) failed to sync. Tap status to retry.` : null,
+        authExpired: false,
+        lastTiming: {
+          queue_wait_ms: queueWaitMs,
+          ttfb_ms: totalTtfbMs,
+          db_ms: totalDbMs,
+          total_ms: totalMs,
+          at: new Date().toISOString(),
+        },
         dataVersion: this.snapshot.dataVersion + 1,
       });
 
@@ -307,6 +361,18 @@ export class SyncManager {
       if (inFlightKeys.length > 0) {
         await localDb.resetMutationsPending(inFlightKeys).catch(() => {});
       }
+
+      if (err?.status === 401) {
+        this.clearRetryTimer();
+        this.queuedFollowUpToken = null;
+        this.emit({
+          status: 'error',
+          authExpired: true,
+          lastError: 'Session expired. Tap status to sign in again (local data is safe).',
+        });
+        return;
+      }
+
       const isNetwork =
         err?.name === 'AbortError' ||
         err?.message?.includes('Network') ||

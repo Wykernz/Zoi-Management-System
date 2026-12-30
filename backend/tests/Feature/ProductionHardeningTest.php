@@ -128,4 +128,53 @@ class ProductionHardeningTest extends TestCase
             'file' => $oversized,
         ])->assertStatus(422);
     }
+
+    public function test_sync_push_inline_pull_returns_changes_and_timing_headers(): void
+    {
+        $user = User::factory()->create(['is_active' => true]);
+        Sanctum::actingAs($user);
+
+        $customerId = (string) Str::uuid();
+        $res = $this->postJson('/api/sync/push', [
+            'include_pull' => true,
+            'mutations' => [
+                [
+                    'idempotency_key' => (string) Str::uuid(),
+                    'entity' => 'customers',
+                    'action' => 'create',
+                    'id' => $customerId,
+                    'data' => ['name' => 'Inline Pull Customer'],
+                ],
+            ],
+        ])->assertOk()
+            ->assertHeader('X-Server-Db-Ms')
+            ->assertHeader('Server-Timing');
+
+        $this->assertNotNull($res->json('changes.customers'));
+        $this->assertIsInt($res->json('timing.db_ms'));
+        $this->assertIsInt($res->json('timing.total_ms'));
+        $ids = array_column($res->json('changes.customers'), 'id');
+        $this->assertContains($customerId, $ids);
+    }
+
+    public function test_sanctum_token_throttles_last_used_at_updates(): void
+    {
+        $user = User::factory()->create(['is_active' => true]);
+        $issued = $user->createToken('ios-pwa');
+        $tokenModel = $issued->accessToken;
+
+        $initialTime = now()->subMinutes(2)->startOfSecond();
+        $tokenModel->forceFill(['last_used_at' => $initialTime])->save();
+
+        // Reload fresh model and simulate another request within 15 minutes
+        $fresh = \App\Models\PersonalAccessToken::find($tokenModel->id);
+        $this->assertNotNull($fresh);
+        $fresh->forceFill(['last_used_at' => now()])->save();
+
+        $reloaded = \App\Models\PersonalAccessToken::find($tokenModel->id);
+        $this->assertSame(
+            $initialTime->toIso8601String(),
+            $reloaded?->last_used_at?->toIso8601String(),
+        );
+    }
 }
