@@ -116,7 +116,7 @@ export function SyncStatusBar() {
     if (pendingCount > 0) {
       return { dot: '#60A5FA', fg: '#DBEAFE', label: `Saved offline (${pendingCount})` };
     }
-    return { dot: '#4ADE80', fg: '#FFFFFF', label: 'Synced' };
+    return { dot: '#4ADE80', fg: '#FFFFFF', label: 'Live · Synced' };
   })();
 
   return (

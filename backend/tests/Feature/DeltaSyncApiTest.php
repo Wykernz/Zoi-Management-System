@@ -634,6 +634,22 @@ class DeltaSyncApiTest extends TestCase
 
         $pull = $this->getJson('/api/sync/pull?updated_since='.urlencode($ts));
         $pull->assertOk()->assertJsonStructure(['server_time', 'since', 'changes']);
+        $this->assertNotEmpty($pull->headers->get('X-Request-Id'));
+
+        $push = $this->postJson('/api/sync/push', [
+            'mutations' => [
+                [
+                    'idempotency_key' => 'req-id-check-1',
+                    'entity' => 'customers',
+                    'action' => 'create',
+                    'id' => (string) Str::uuid(),
+                    'updated_at' => $ts,
+                    'data' => ['name' => 'Header Check'],
+                ],
+            ],
+        ]);
+        $push->assertOk();
+        $this->assertNotEmpty($push->headers->get('X-Request-Id'));
 
         $dash1 = $this->getJson('/api/dashboard');
         $dash1->assertOk();

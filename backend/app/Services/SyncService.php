@@ -16,6 +16,7 @@ use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Throwable;
 
@@ -331,6 +332,12 @@ class SyncService
                 $seenInBatch[$item['idempotency_key']] = $res;
                 $keysToInsert[] = $this->buildKeyRow($item['idempotency_key'], $actor, $res, 200, $nowTimestamp);
             } catch (Throwable $e) {
+                Log::warning('sync.mutation_failed', [
+                    'entity' => $entity,
+                    'record_id' => $item['id'],
+                    'sqlstate' => (string) $e->getCode(),
+                    'error' => Str::limit($e->getMessage(), 300),
+                ]);
                 if (isset($failedParentIds[$entity])) {
                     $failedParentIds[$entity][$item['id']] = true;
                 }
@@ -462,6 +469,11 @@ class SyncService
                     $keysToInsert[] = $this->buildKeyRow($pair['item']['idempotency_key'], $actor, $pair['result'], 200, $nowTimestamp);
                 }
             } catch (Throwable $e) {
+                Log::warning('sync.order_bundle_failed', [
+                    'order_id' => $bundleOrderId,
+                    'sqlstate' => (string) $e->getCode(),
+                    'error' => Str::limit($e->getMessage(), 300),
+                ]);
                 // Rollback occurred cleanly for ONLY this order bundle; restore in-memory snapshots
                 $usedOrderRefs = $bundleUsedRefsSnapshot;
                 $nextOrderNum = $bundleNextNumSnapshot;
