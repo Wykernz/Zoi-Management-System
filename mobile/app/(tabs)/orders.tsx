@@ -583,6 +583,47 @@ export default function OrdersScreen() {
         data: updated,
       });
 
+      // Swap method-specific checklist steps when switching Delivery <-> Pickup
+      if (editType !== selectedOrder.fulfillment_type) {
+        const targetDefs = buildChecklistSteps(updated.id, editType);
+        const targetKeys = new Set(targetDefs.map((d) => d.step_key));
+        const existingOrderSteps = allSteps.filter((s) => s.order_id === updated.id);
+        const existingKeys = new Set(existingOrderSteps.map((s) => s.step_key));
+
+        for (const oldStep of existingOrderSteps) {
+          if (!targetKeys.has(oldStep.step_key)) {
+            await localDb.put('order_fulfillment_steps', {
+              ...oldStep,
+              deleted_at: ts,
+              updated_at: ts,
+              _pending: true,
+            });
+            await localDb.enqueueMutation({
+              idempotency_key: generateUuid(),
+              entity: 'order_fulfillment_steps',
+              action: 'delete',
+              record_id: oldStep.id,
+              updated_at: ts,
+              data: { id: oldStep.id, deleted_at: ts },
+            });
+          }
+        }
+
+        for (const newStep of targetDefs) {
+          if (!existingKeys.has(newStep.step_key)) {
+            await localDb.put('order_fulfillment_steps', newStep);
+            await localDb.enqueueMutation({
+              idempotency_key: generateUuid(),
+              entity: 'order_fulfillment_steps',
+              action: 'create',
+              record_id: newStep.id,
+              updated_at: ts,
+              data: newStep,
+            });
+          }
+        }
+      }
+
       setSelectedOrder(updated);
       setEditOrderOpen(false);
       notifyLocalChange();

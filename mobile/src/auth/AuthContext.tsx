@@ -31,11 +31,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      await localDb.init();
-      const stored = await authStorage.load();
-      setToken(stored.token);
-      setUser(stored.user ?? LOCAL_USER);
-      setIsLoading(false);
+      try {
+        await localDb.init();
+        const stored = await authStorage.load();
+        setToken(stored.token);
+        setUser(stored.user ?? LOCAL_USER);
+      } catch {
+        setToken(null);
+        setUser(LOCAL_USER);
+      } finally {
+        setIsLoading(false);
+      }
     })();
   }, []);
 

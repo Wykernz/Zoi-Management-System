@@ -61,12 +61,15 @@ class OrderFulfillmentChecklistService
 
         $order->fulfillmentSteps()->whereNotIn('step_key', $validKeys)->delete();
 
-        $existing = $order->fulfillmentSteps()->get()->keyBy('step_key');
+        $existing = $order->fulfillmentSteps()->withTrashed()->get()->keyBy('step_key');
         $isLegacyCompleted = $order->status === OrderStatus::Completed;
 
         foreach ($definitions as $def) {
             $step = $existing->get($def['step_key']);
             if ($step) {
+                if ($step->trashed()) {
+                    $step->restore();
+                }
                 if ($step->label !== $def['label'] || $step->sort_order !== $def['sort_order']) {
                     $step->update(['label' => $def['label'], 'sort_order' => $def['sort_order']]);
                 }

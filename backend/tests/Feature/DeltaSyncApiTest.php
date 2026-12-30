@@ -456,4 +456,46 @@ class DeltaSyncApiTest extends TestCase
         $this->assertCount(1, $pull2->json('changes.order_fulfillment_steps'));
         $this->assertTrue((bool) $pull2->json('changes.order_fulfillment_steps.0.is_completed'));
     }
+
+    public function test_switching_order_fulfillment_type_back_and_forth_does_not_throw_23505(): void
+    {
+        $customer = Customer::create([
+            'id' => (string) Str::uuid(),
+            'name' => 'Toggle Customer',
+        ]);
+
+        $order = \App\Models\Order::create([
+            'id' => (string) Str::uuid(),
+            'order_reference' => 'Order Toggle Test',
+            'customer_id' => $customer->id,
+            'fulfillment_type' => 'delivery',
+            'requested_date' => now()->toDateString(),
+            'status' => 'pending',
+            'payment_status' => 'unpaid',
+            'fulfillment_status' => 'pending',
+            'subtotal_amount' => 300,
+            'total_amount' => 300,
+            'amount_paid' => 0,
+        ]);
+
+        // Delivery -> Pickup
+        $toPickup = $this->patchJson("/api/orders/{$order->id}", [
+            'fulfillment_type' => 'pickup',
+        ]);
+        $toPickup->assertOk();
+        $pickupKeys = collect($toPickup->json('fulfillment_steps'))->pluck('step_key')->all();
+        $this->assertContains('ready_for_pickup', $pickupKeys);
+        $this->assertContains('picked_up', $pickupKeys);
+        $this->assertCount(6, $pickupKeys);
+
+        // Pickup -> Delivery (previously hit 23505 on soft-deleted row)
+        $toDelivery = $this->patchJson("/api/orders/{$order->id}", [
+            'fulfillment_type' => 'delivery',
+        ]);
+        $toDelivery->assertOk();
+        $deliveryKeys = collect($toDelivery->json('fulfillment_steps'))->pluck('step_key')->all();
+        $this->assertContains('dispatched', $deliveryKeys);
+        $this->assertContains('delivered', $deliveryKeys);
+        $this->assertCount(6, $deliveryKeys);
+    }
 }
