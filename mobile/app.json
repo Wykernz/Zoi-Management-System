@@ -7,12 +7,12 @@
     "scheme": "zoi",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
-    "backgroundColor": "#050914",
-    "primaryColor": "#2563EB",
+    "backgroundColor": "#140B08",
+    "primaryColor": "#F99333",
     "splash": {
       "image": "./assets/icon.png",
       "resizeMode": "contain",
-      "backgroundColor": "#050914"
+      "backgroundColor": "#140B08"
     },
     "ios": {
       "supportsTablet": true,
@@ -22,7 +22,7 @@
       "package": "com.patisseriedezoi.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon.png",
-        "backgroundColor": "#050914"
+        "backgroundColor": "#140B08"
       }
     },
     "web": {
@@ -30,8 +30,8 @@
       "output": "single",
       "name": "Patisserie de Zoi",
       "shortName": "Zoi",
-      "themeColor": "#050914",
-      "backgroundColor": "#050914",
+      "themeColor": "#140B08",
+      "backgroundColor": "#140B08",
       "lang": "en"
     },
     "plugins": [

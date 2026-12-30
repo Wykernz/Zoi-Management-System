@@ -3,6 +3,7 @@ import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
 import { Slot, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { AuthProvider, useAuth } from '@/auth/AuthContext';
 import { SyncProvider } from '@/sync/SyncContext';
 import { AnimatedBlueBackground } from '@/components/AnimatedBlueBackground';
@@ -52,18 +53,20 @@ export default function RootLayout() {
   }, []);
 
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <SyncProvider>
-          <StatusBar style="light" />
-          <AnimatedBlueBackground>
-            <AppErrorBoundary>
-              <RootGate />
-            </AppErrorBoundary>
-          </AnimatedBlueBackground>
-        </SyncProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        <AuthProvider>
+          <SyncProvider>
+            <StatusBar style="light" />
+            <AnimatedBlueBackground>
+              <AppErrorBoundary>
+                <RootGate />
+              </AppErrorBoundary>
+            </AnimatedBlueBackground>
+          </SyncProvider>
+        </AuthProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }
 

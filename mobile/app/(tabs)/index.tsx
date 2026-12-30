@@ -15,6 +15,7 @@ import { useSync } from '@/sync/SyncContext';
 import { computeDashboardKpis, localDb } from '@/db';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
+import { GlassSurface } from '@/components/GlassSurface';
 import { formatMoney, glassCard, glassCardDark, theme } from '@/theme';
 import { useResponsive } from '@/utils/responsive';
 import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep } from '@/types/models';
@@ -106,12 +107,12 @@ export default function DashboardScreen() {
           <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
         }
       >
-        {/* KPI Grid */}
+        {/* KPI Grid — Figma Bakery Management System icon-backed frosted cards */}
         <View style={styles.grid}>
-          <KpiCard basis={kpiBasis} label="Sales Today" value={formatMoney(kpis?.sales_today)} sub={`${kpis?.completed_orders ?? 0} completed total`} tone="primary" />
-          <KpiCard basis={kpiBasis} label="Sales This Month" value={formatMoney(kpis?.sales_this_month)} sub={`${kpis?.total_orders ?? 0} active orders`} tone="accent" />
-          <KpiCard basis={kpiBasis} label="Expenses (Month)" value={formatMoney(kpis?.expenses_this_month)} sub={`Today: ${formatMoney(kpis?.expenses_today)}`} tone="warning" />
-          <KpiCard basis={kpiBasis} label="Net Profit (Month)" value={formatMoney(kpis?.net_profit_this_month)} sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`} tone={(kpis?.net_profit_this_month ?? 0) >= 0 ? 'success' : 'danger'} />
+          <KpiCard basis={kpiBasis} icon="cash-outline" label="Sales Today" value={formatMoney(kpis?.sales_today)} sub={`${kpis?.completed_orders ?? 0} completed`} tone="primary" />
+          <KpiCard basis={kpiBasis} icon="trending-up-outline" label="Sales (Month)" value={formatMoney(kpis?.sales_this_month)} sub={`${kpis?.total_orders ?? 0} active orders`} tone="accent" />
+          <KpiCard basis={kpiBasis} icon="wallet-outline" label="Expenses (Month)" value={formatMoney(kpis?.expenses_this_month)} sub={`Today: ${formatMoney(kpis?.expenses_today)}`} tone="warning" />
+          <KpiCard basis={kpiBasis} icon="sparkles-outline" label="Net Profit" value={formatMoney(kpis?.net_profit_this_month)} sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`} tone={(kpis?.net_profit_this_month ?? 0) >= 0 ? 'success' : 'danger'} />
         </View>
 
         {/* Quick Status Row */}
@@ -194,12 +195,14 @@ export default function DashboardScreen() {
 }
 
 const KpiCard = React.memo(function KpiCard({
+  icon,
   label,
   value,
   sub,
   tone,
   basis,
 }: {
+  icon: React.ComponentProps<typeof Ionicons>['name'];
   label: string;
   value: string;
   sub: string;
@@ -217,11 +220,21 @@ const KpiCard = React.memo(function KpiCard({
             ? theme.danger
             : theme.primary;
   return (
-    <View style={[styles.kpi, { borderTopColor: accentColor, flexBasis: basis }]}>
-      <Text style={styles.kpiLabel}>{label}</Text>
-      <Text style={styles.kpiValue}>{value}</Text>
-      <Text style={styles.kpiSub}>{sub}</Text>
-    </View>
+    <GlassSurface
+      intensity={44}
+      borderRadius={22}
+      style={[styles.kpiWrap, { flexBasis: basis }]}
+      contentStyle={styles.kpiContent}
+    >
+      <View style={styles.kpiHeaderRow}>
+        <View style={[styles.kpiIconBadge, { borderColor: accentColor }]}>
+          <Ionicons name={icon} size={18} color={accentColor} />
+        </View>
+        <Text style={styles.kpiLabel} numberOfLines={1}>{label}</Text>
+      </View>
+      <Text style={styles.kpiValue} numberOfLines={1}>{value}</Text>
+      <Text style={styles.kpiSub} numberOfLines={1}>{sub}</Text>
+    </GlassSurface>
   );
 });
 
@@ -230,16 +243,31 @@ const styles = StyleSheet.create({
   logoutBtn: { ...glassCardDark, padding: 8 },
   body: { padding: 16, gap: 12, paddingBottom: 104 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
-  kpi: {
-    ...glassCard,
+  kpiWrap: {
     flexBasis: '48%',
     flexGrow: 1,
-    padding: 16,
-    borderTopWidth: 2.5,
   },
-  kpiLabel: { fontSize: 10, fontWeight: '700', color: theme.muted, textTransform: 'uppercase', letterSpacing: 0.4 },
-  kpiValue: { fontSize: 20, fontWeight: '700', color: theme.ink, marginTop: 6, letterSpacing: -0.4 },
-  kpiSub: { fontSize: 11, color: theme.muted, marginTop: 4 },
+  kpiContent: {
+    padding: 15,
+    gap: 6,
+  },
+  kpiHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  kpiIconBadge: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    backgroundColor: 'rgba(247, 233, 178, 0.10)',
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiLabel: { fontSize: 11, fontWeight: '600', color: theme.muted, flex: 1 },
+  kpiValue: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.4 },
+  kpiSub: { fontSize: 11, color: theme.muted },
   statusRow: { flexDirection: 'row', gap: 10 },
   miniCard: {
     ...glassCard,

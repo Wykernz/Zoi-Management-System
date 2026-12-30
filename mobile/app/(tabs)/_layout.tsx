@@ -1,9 +1,44 @@
 import React from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Tabs } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { BlurView } from 'expo-blur';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { glassDock, theme } from '@/theme';
+import { glassDock } from '@/theme';
 import { MAX_DOCK_WIDTH, useResponsive } from '@/utils/responsive';
+
+function FrostedDockBackground() {
+  if (Platform.OS === 'web') {
+    return <View style={[StyleSheet.absoluteFill, dockStyles.webBg]} />;
+  }
+  return (
+    <View style={[StyleSheet.absoluteFill, dockStyles.nativeBg]}>
+      <BlurView
+        intensity={55}
+        tint="dark"
+        experimentalBlurMethod="dimezisBlurView"
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={[StyleSheet.absoluteFill, dockStyles.tintOverlay]} />
+    </View>
+  );
+}
+
+const dockStyles = StyleSheet.create({
+  webBg: {
+    ...glassDock,
+    borderRadius: 32,
+  },
+  nativeBg: {
+    borderRadius: 32,
+    overflow: 'hidden',
+    borderWidth: 1.2,
+    borderColor: 'rgba(247, 233, 178, 0.24)',
+  },
+  tintOverlay: {
+    backgroundColor: 'rgba(28, 15, 11, 0.56)',
+  },
+});
 
 export default function TabsLayout() {
   const insets = useSafeAreaInsets();
@@ -16,11 +51,13 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         freezeOnBlur: true,
-        tabBarActiveTintColor: '#FFFFFF',
-        tabBarInactiveTintColor: 'rgba(191, 219, 254, 0.55)',
+        tabBarActiveTintColor: '#F99333',
+        tabBarInactiveTintColor: 'rgba(247, 233, 178, 0.62)',
+        tabBarBackground: () => <FrostedDockBackground />,
         tabBarStyle: {
-          ...glassDock,
           position: 'absolute',
+          backgroundColor: 'transparent',
+          borderTopWidth: 0,
           ...(isWidePhoneOrTablet
             ? {
                 width: MAX_DOCK_WIDTH,
@@ -37,6 +74,7 @@ export default function TabsLayout() {
           paddingBottom: 8,
           paddingTop: 8,
           elevation: 8,
+          borderRadius: 32,
         },
         tabBarLabelStyle: {
           fontSize: 10,

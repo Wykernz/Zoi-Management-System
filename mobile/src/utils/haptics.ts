@@ -1,32 +1,21 @@
-import { Platform, Vibration } from 'react-native';
+import { Platform } from 'react-native';
+import * as Haptics from 'expo-haptics';
 
 /**
- * Lightweight, zero-dependency haptic feedback helpers for native iOS/Android.
- * Safely no-ops on Web/Safari PWA where Vibration is unavailable or unsupported.
+ * Native iOS/Android tactile feedback powered by `expo-haptics`.
+ * Safely no-ops on Web/Safari PWA.
  */
 export function hapticLight(): void {
   if (Platform.OS === 'web') return;
-  try {
-    Vibration.vibrate(10);
-  } catch {
-    // Ignore on devices without vibration hardware
-  }
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
 }
 
 export function hapticMedium(): void {
   if (Platform.OS === 'web') return;
-  try {
-    Vibration.vibrate(18);
-  } catch {
-    // Ignore on devices without vibration hardware
-  }
+  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
 }
 
 export function hapticSuccess(): void {
   if (Platform.OS === 'web') return;
-  try {
-    Vibration.vibrate([0, 12, 40, 18]);
-  } catch {
-    // Ignore on devices without vibration hardware
-  }
+  Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
 }

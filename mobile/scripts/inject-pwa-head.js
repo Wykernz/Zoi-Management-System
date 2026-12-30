@@ -16,7 +16,7 @@ html = html.replace(
 );
 
 // Update theme-color
-html = html.replace(/<meta name="theme-color"[^>]*>/i, '<meta name="theme-color" content="#050914" />');
+html = html.replace(/<meta name="theme-color"[^>]*>/i, '<meta name="theme-color" content="#140B08" />');
 
 const pwaHead = `
     <!-- iOS Safari Standalone PWA Tags -->
@@ -41,7 +41,7 @@ const pwaHead = `
         -webkit-user-select: none;
         user-select: none;
         -webkit-touch-callout: none;
-        background-color: #050914;
+        background-color: #140B08;
         font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
         -webkit-font-smoothing: antialiased;
         -moz-osx-font-smoothing: grayscale;
