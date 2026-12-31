@@ -7,6 +7,7 @@ import type {
   InventoryItem,
   Order,
   OrderFulfillmentStep,
+  OrderItem,
 } from '@/types/models';
 
 export { localDb };
@@ -124,5 +125,124 @@ export function computeDashboardKpis(
     unpaid_balance_total: Math.round(unpaidBalance * 100) / 100,
     low_stock_count: lowStockCount,
     trend,
+  };
+}
+
+export type ProductTallyScope = 'active' | 'today' | 'all';
+
+export interface ProductTallyVariant {
+  variantName: string;
+  qty: number;
+  sales: number;
+}
+
+export interface ProductTallyRow {
+  key: string;
+  productName: string;
+  totalQty: number;
+  orderCount: number;
+  totalSales: number;
+  variants: ProductTallyVariant[];
+}
+
+export interface ProductTallySummary {
+  rows: ProductTallyRow[];
+  totalUnits: number;
+  uniqueProducts: number;
+  matchingOrders: number;
+}
+
+export function computeProductTally(
+  orders: Order[],
+  orderItems: OrderItem[],
+  scope: ProductTallyScope = 'active',
+): ProductTallySummary {
+  const today = todayIsoDate();
+
+  const matchingOrderIds = new Set<string>();
+  for (const order of orders) {
+    if (order.deleted_at || order.status === 'cancelled') continue;
+    if (scope === 'active' && order.status === 'completed') continue;
+    if (scope === 'today') {
+      const orderDay = (order.requested_date || order.created_at || '').slice(0, 10);
+      if (orderDay !== today) continue;
+    }
+    matchingOrderIds.add(order.id);
+  }
+
+  const productMap = new Map<
+    string,
+    {
+      key: string;
+      productName: string;
+      totalQty: number;
+      orderIds: Set<string>;
+      totalSales: number;
+      variants: Map<string, ProductTallyVariant>;
+    }
+  >();
+
+  let totalUnits = 0;
+
+  for (const item of orderItems) {
+    if (item.deleted_at || !matchingOrderIds.has(item.order_id)) continue;
+    const qty = Math.max(0, Number(item.quantity || 0));
+    if (qty <= 0) continue;
+
+    const rawName = (item.product_name_snapshot || 'Unnamed Product').trim() || 'Unnamed Product';
+    const key = rawName.toLowerCase();
+    const rawVariant = (item.variant_name_snapshot || 'Regular').trim() || 'Regular';
+    const variantKey = rawVariant.toLowerCase();
+    const lineSales = Number(item.line_total || Number(item.unit_price || 0) * qty || 0);
+
+    let entry = productMap.get(key);
+    if (!entry) {
+      entry = {
+        key,
+        productName: rawName,
+        totalQty: 0,
+        orderIds: new Set<string>(),
+        totalSales: 0,
+        variants: new Map<string, ProductTallyVariant>(),
+      };
+      productMap.set(key, entry);
+    }
+
+    entry.totalQty += qty;
+    entry.orderIds.add(item.order_id);
+    entry.totalSales += lineSales;
+    totalUnits += qty;
+
+    const existingVar = entry.variants.get(variantKey);
+    if (existingVar) {
+      existingVar.qty += qty;
+      existingVar.sales = Math.round((existingVar.sales + lineSales) * 100) / 100;
+    } else {
+      entry.variants.set(variantKey, {
+        variantName: rawVariant,
+        qty,
+        sales: Math.round(lineSales * 100) / 100,
+      });
+    }
+  }
+
+  const rows: ProductTallyRow[] = Array.from(productMap.values())
+    .map((entry) => ({
+      key: entry.key,
+      productName: entry.productName,
+      totalQty: entry.totalQty,
+      orderCount: entry.orderIds.size,
+      totalSales: Math.round(entry.totalSales * 100) / 100,
+      variants: Array.from(entry.variants.values()).sort(
+        (a, b) => b.qty - a.qty || a.variantName.localeCompare(b.variantName),
+      ),
+    }))
+    .sort((a, b) => b.totalQty - a.totalQty || a.productName.localeCompare(b.productName));
+
+  return {
+    rows,
+    totalUnits,
+    uniqueProducts: rows.length,
+    matchingOrders: matchingOrderIds.size,
   };
 }

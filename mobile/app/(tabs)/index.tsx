@@ -16,9 +16,10 @@ import { ACTIVE_FULFILLMENT_KEYS, computeDashboardKpis, localDb } from '@/db';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { GlassSurface } from '@/components/GlassSurface';
+import { ProductTallyCard } from '@/components/ProductTallyCard';
 import { formatMoney, glassCard, glassCardDark, theme } from '@/theme';
 import { useResponsive } from '@/utils/responsive';
-import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep } from '@/types/models';
+import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep, OrderItem } from '@/types/models';
 
 export default function DashboardScreen() {
   const { user, isCloudConnected } = useAuth();
@@ -26,20 +27,25 @@ export default function DashboardScreen() {
   const { kpiBasis, contentStyle } = useResponsive();
   const router = useRouter();
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [recentOrders, setRecentOrders] = useState<
     Array<Order & { customerName: string; progress: number }>
   >([]);
 
   const loadLocal = useCallback(async () => {
-    const [orders, expenses, inventory, customers, steps] = await Promise.all([
+    const [loadedOrders, loadedItems, expenses, inventory, customers, steps] = await Promise.all([
       localDb.list<Order>('orders'),
+      localDb.list<OrderItem>('order_items'),
       localDb.list<Expense>('expenses'),
       localDb.list<InventoryItem>('inventory_items'),
       localDb.list<Customer>('customers'),
       localDb.list<OrderFulfillmentStep>('order_fulfillment_steps'),
     ]);
 
-    setKpis(computeDashboardKpis(orders, expenses, inventory));
+    setOrders(loadedOrders);
+    setOrderItems(loadedItems);
+    setKpis(computeDashboardKpis(loadedOrders, expenses, inventory));
 
     const customerMap = new Map(customers.map((c) => [c.id, c.name]));
     const stepsByOrder = new Map<string, OrderFulfillmentStep[]>();
@@ -50,7 +56,7 @@ export default function DashboardScreen() {
       stepsByOrder.set(s.order_id, list);
     });
 
-    const chronological = [...orders].sort((a, b) =>
+    const chronological = [...loadedOrders].sort((a, b) =>
       (a.created_at ?? a.updated_at).localeCompare(b.created_at ?? b.updated_at),
     );
     const labelMap = new Map<string, string>();
@@ -58,7 +64,7 @@ export default function DashboardScreen() {
       labelMap.set(o.id, /^Order\s+\d+$/i.test(o.order_reference) ? o.order_reference : `Order ${idx + 1}`);
     });
 
-    const sorted = [...orders]
+    const sorted = [...loadedOrders]
       .sort((a, b) => (b.created_at ?? b.updated_at).localeCompare(a.created_at ?? a.updated_at))
       .slice(0, 6)
       .map((o) => {
@@ -133,6 +139,14 @@ export default function DashboardScreen() {
             <Text style={styles.miniLbl}>Low Stock</Text>
           </Pressable>
         </View>
+
+        {/* Product Order Tally */}
+        <ProductTallyCard
+          orders={orders}
+          orderItems={orderItems}
+          compact
+          onOpenFull={() => router.push('/tally')}
+        />
 
         {/* 14-Day Sales Chart */}
         <View style={styles.card}>
