@@ -27,6 +27,7 @@ export interface LocalDatabase {
   getFailedCount(): Promise<number>;
   getFailedItems(): Promise<Array<{ id: string; entity: string; error: string }>>;
   retryFailed(): Promise<void>;
+  discardFailed(): Promise<void>;
   markMutationsSyncing(keys: string[]): Promise<void>;
   resetMutationsPending(keys: string[]): Promise<void>;
   applyPushResults(results: PushResultItem[]): Promise<void>;

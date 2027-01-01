@@ -5,21 +5,55 @@ export function nowIso(): string {
 }
 
 export function todayManilaDate(): string {
+  return toManilaDateKey(new Date()) || fallbackManilaDate(new Date());
+}
+
+function fallbackManilaDate(d: Date): string {
+  const manilaMs = d.getTime() + 8 * 60 * 60 * 1000;
+  const shifted = new Date(manilaMs);
+  const y = shifted.getUTCFullYear();
+  const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+  const day = String(shifted.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+/**
+ * Convert an ISO timestamp, date string (YYYY-MM-DD), or Date into a YYYY-MM-DD
+ * calendar key in Asia/Manila timezone.
+ */
+export function toManilaDateKey(value?: string | Date | null): string {
+  if (!value) return '';
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+    const parsed = new Date(trimmed);
+    if (Number.isNaN(parsed.getTime())) return trimmed.slice(0, 10);
+    return toManilaDateKey(parsed);
+  }
   try {
     return new Intl.DateTimeFormat('en-CA', {
       timeZone: MANILA_TZ,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(new Date());
+    }).format(value);
   } catch {
-    // Fallback for engines without full Intl timeZone support (UTC+8)
-    const manilaMs = Date.now() + 8 * 60 * 60 * 1000;
-    const d = new Date(manilaMs);
-    const y = d.getUTCFullYear();
-    const m = String(d.getUTCMonth() + 1).padStart(2, '0');
-    const day = String(d.getUTCDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    return fallbackManilaDate(value);
+  }
+}
+
+export function manilaDateDaysAgo(daysAgo: number): { key: string; label: string } {
+  const d = new Date(Date.now() - daysAgo * 24 * 60 * 60 * 1000);
+  const key = toManilaDateKey(d);
+  try {
+    const label = new Intl.DateTimeFormat('en-US', {
+      timeZone: MANILA_TZ,
+      month: 'short',
+      day: 'numeric',
+    }).format(d);
+    return { key, label };
+  } catch {
+    return { key, label: key.slice(5) };
   }
 }
 

@@ -77,9 +77,13 @@ export default function TabsLayout() {
           borderRadius: 32,
         },
         tabBarLabelStyle: {
-          fontSize: 10,
+          fontSize: 9.5,
           fontWeight: '600',
-          letterSpacing: -0.1,
+          letterSpacing: -0.2,
+          marginTop: -2,
+        },
+        tabBarItemStyle: {
+          paddingHorizontal: 0,
         },
         sceneStyle: {
           backgroundColor: 'transparent',
@@ -89,9 +93,9 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: 'Dashboard',
+          title: 'Home',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size - 1} color={color} />
+            <Ionicons name={focused ? 'grid' : 'grid-outline'} size={size - 2} color={color} />
           ),
         }}
       />
@@ -100,7 +104,7 @@ export default function TabsLayout() {
         options={{
           title: 'Orders',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={size - 1} color={color} />
+            <Ionicons name={focused ? 'receipt' : 'receipt-outline'} size={size - 2} color={color} />
           ),
         }}
       />
@@ -109,16 +113,16 @@ export default function TabsLayout() {
         options={{
           title: 'Products',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'cafe' : 'cafe-outline'} size={size - 1} color={color} />
+            <Ionicons name={focused ? 'cafe' : 'cafe-outline'} size={size - 2} color={color} />
           ),
         }}
       />
       <Tabs.Screen
         name="customers"
         options={{
-          title: 'Customers',
+          title: 'Clients',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'people' : 'people-outline'} size={size - 1} color={color} />
+            <Ionicons name={focused ? 'people' : 'people-outline'} size={size - 2} color={color} />
           ),
         }}
       />
@@ -127,16 +131,16 @@ export default function TabsLayout() {
         options={{
           title: 'Expenses',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'wallet' : 'wallet-outline'} size={size - 1} color={color} />
+            <Ionicons name={focused ? 'wallet' : 'wallet-outline'} size={size - 2} color={color} />
           ),
         }}
       />
       <Tabs.Screen
         name="inventory"
         options={{
-          title: 'Inventory',
+          title: 'Stock',
           tabBarIcon: ({ color, size, focused }) => (
-            <Ionicons name={focused ? 'cube' : 'cube-outline'} size={size - 1} color={color} />
+            <Ionicons name={focused ? 'cube' : 'cube-outline'} size={size - 2} color={color} />
           ),
         }}
       />

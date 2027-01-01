@@ -1,5 +1,6 @@
 import { localDb } from './localDb';
 import { nowIso, todayIsoDate } from '@/theme';
+import { manilaDateDaysAgo, toManilaDateKey } from '@/utils/datetime';
 import type {
   DashboardKpis,
   Expense,
@@ -62,31 +63,48 @@ export function computeDashboardKpis(
   orders: Order[],
   expenses: Expense[],
   inventory: InventoryItem[],
+  steps: OrderFulfillmentStep[] = [],
 ): DashboardKpis {
   const today = todayIsoDate();
   const monthPrefix = today.slice(0, 7);
 
+  const paidStepOrderIds = new Set<string>();
+  for (const s of steps) {
+    if (!s.deleted_at && s.step_key === 'payment_verified' && s.is_completed) {
+      paidStepOrderIds.add(s.order_id);
+    }
+  }
+
   const activeOrders = orders.filter((o) => o.status !== 'cancelled' && !o.deleted_at);
 
+  const orderBusinessDay = (o: Order): string =>
+    toManilaDateKey(o.created_at || o.requested_date || o.updated_at);
+
   const salesToday = activeOrders
-    .filter((o) => (o.created_at ?? o.requested_date ?? '').slice(0, 10) === today)
+    .filter((o) => orderBusinessDay(o) === today)
     .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
   const salesMonth = activeOrders
-    .filter((o) => (o.created_at ?? o.requested_date ?? '').slice(0, 7) === monthPrefix)
+    .filter((o) => orderBusinessDay(o).slice(0, 7) === monthPrefix)
     .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+
+  const salesAllTime = activeOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
 
   const activeExpenses = expenses.filter((e) => !e.deleted_at);
   const expensesToday = activeExpenses
-    .filter((e) => (e.expense_date ?? '').slice(0, 10) === today)
+    .filter((e) => toManilaDateKey(e.expense_date) === today)
     .reduce((sum, e) => sum + Number(e.amount || 0), 0);
   const expensesMonth = activeExpenses
-    .filter((e) => (e.expense_date ?? '').slice(0, 7) === monthPrefix)
+    .filter((e) => toManilaDateKey(e.expense_date).slice(0, 7) === monthPrefix)
     .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+  const expensesAllTime = activeExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
 
-  const unpaidOrders = activeOrders.filter(
-    (o) => Number(o.total_amount || 0) - Number(o.amount_paid || 0) > 0.005,
-  );
+  const isOrderPaid = (o: Order): boolean =>
+    o.payment_status === 'fully_paid' ||
+    paidStepOrderIds.has(o.id) ||
+    (Number(o.total_amount || 0) > 0 && Number(o.amount_paid || 0) >= Number(o.total_amount || 0) - 0.005);
+
+  const unpaidOrders = activeOrders.filter((o) => !isOrderPaid(o) && Number(o.total_amount || 0) > 0);
   const unpaidBalance = unpaidOrders.reduce(
     (sum, o) => sum + Math.max(0, Number(o.total_amount || 0) - Number(o.amount_paid || 0)),
     0,
@@ -98,15 +116,12 @@ export function computeDashboardKpis(
 
   const trend: DashboardKpis['trend'] = [];
   for (let i = 13; i >= 0; i--) {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    const label = d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const dayOrders = activeOrders.filter((o) => (o.created_at ?? o.requested_date ?? '').slice(0, 10) === key);
+    const { key, label } = manilaDateDaysAgo(i);
+    const dayOrders = activeOrders.filter((o) => orderBusinessDay(o) === key);
     trend.push({
       date: key,
       label,
-      sales: dayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0),
+      sales: Math.round(dayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0) * 100) / 100,
       orders: dayOrders.length,
     });
   }
@@ -114,9 +129,12 @@ export function computeDashboardKpis(
   return {
     sales_today: Math.round(salesToday * 100) / 100,
     sales_this_month: Math.round(salesMonth * 100) / 100,
+    sales_all_time: Math.round(salesAllTime * 100) / 100,
     expenses_today: Math.round(expensesToday * 100) / 100,
     expenses_this_month: Math.round(expensesMonth * 100) / 100,
+    expenses_all_time: Math.round(expensesAllTime * 100) / 100,
     net_profit_this_month: Math.round((salesMonth - expensesMonth) * 100) / 100,
+    net_profit_all_time: Math.round((salesAllTime - expensesAllTime) * 100) / 100,
     total_orders: activeOrders.length,
     pending_orders: orders.filter((o) => !o.deleted_at && (o.status === 'pending' || o.status === 'draft')).length,
     in_progress_orders: orders.filter((o) => !o.deleted_at && (o.status === 'confirmed' || o.status === 'in_progress')).length,

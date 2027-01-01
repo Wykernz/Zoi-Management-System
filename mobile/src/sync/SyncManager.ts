@@ -215,6 +215,12 @@ export class SyncManager {
     }
   }
 
+  async discardFailed(): Promise<void> {
+    await localDb.discardFailed();
+    this.emit({ status: 'idle', lastError: null });
+    await this.refreshPendingCount();
+  }
+
   /**
    * Runs fast JSON data sync FIRST (batched push + incremental delta pull),
    * then drains queued image uploads asynchronously in the background so heavy
@@ -412,6 +418,20 @@ export class SyncManager {
         while (cursor < pendingUploads.length) {
           const upload: PendingUpload = pendingUploads[cursor++];
           try {
+            const existingBefore = await localDb.getById<any>(upload.entity, upload.record_id);
+            // Auto-prune orphaned uploads whose record was deleted or already has a synced remote URL
+            if (
+              !existingBefore ||
+              (typeof existingBefore[upload.field] === 'string' && existingBefore[upload.field].startsWith('http'))
+            ) {
+              await localDb.removeUpload(upload.id);
+              continue;
+            }
+            if (!upload.blob && !upload.local_uri) {
+              await localDb.removeUpload(upload.id);
+              continue;
+            }
+
             const uploaded = await apiClient.uploadFile(token, upload);
             const existing = await localDb.getById<any>(upload.entity, upload.record_id);
             const ts = new Date().toISOString();

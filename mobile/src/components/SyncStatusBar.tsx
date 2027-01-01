@@ -51,6 +51,7 @@ export function SyncStatusBar() {
     setAutoSyncEnabled,
     triggerSync,
     retryFailed,
+    discardFailed,
   } = useSync();
   const [open, setOpen] = useState(false);
   const [swReady, setSwReady] = useState<boolean | null>(null);
@@ -268,15 +269,26 @@ export function SyncStatusBar() {
                     }}
                   />
                   {failedCount > 0 ? (
-                    <AppButton
-                      label="Retry Failed"
-                      variant="destructive"
-                      icon="refresh"
-                      onPress={async () => {
-                        await retryFailed();
-                        setOpen(false);
-                      }}
-                    />
+                    <>
+                      <AppButton
+                        label="Clear Stuck"
+                        variant="outline"
+                        icon="trash-outline"
+                        onPress={async () => {
+                          await discardFailed();
+                          setOpen(false);
+                        }}
+                      />
+                      <AppButton
+                        label="Retry Failed"
+                        variant="destructive"
+                        icon="refresh"
+                        onPress={async () => {
+                          await retryFailed();
+                          setOpen(false);
+                        }}
+                      />
+                    </>
                   ) : null}
                   <AppButton
                     label="Sync Now"

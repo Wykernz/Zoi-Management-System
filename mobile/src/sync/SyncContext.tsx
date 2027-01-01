@@ -12,6 +12,7 @@ interface SyncContextValue extends SyncSnapshot {
   setAutoSyncEnabled: (enabled: boolean) => Promise<void>;
   triggerSync: () => Promise<void>;
   retryFailed: () => Promise<void>;
+  discardFailed: () => Promise<void>;
   notifyLocalChange: () => void;
 }
 
@@ -65,6 +66,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
     await syncManager.retryFailed(token);
   }, [token]);
 
+  const discardFailed = useCallback(async () => {
+    await syncManager.discardFailed();
+  }, []);
+
   const notifyLocalChange = useCallback(() => {
     // Immediate 0ms local UI refresh; 120ms coalesced push for near-realtime online persistence
     syncManager.notifyLocalChange();
@@ -114,9 +119,10 @@ export function SyncProvider({ children }: { children: React.ReactNode }) {
       setAutoSyncEnabled,
       triggerSync,
       retryFailed,
+      discardFailed,
       notifyLocalChange,
     }),
-    [snapshot, autoSyncEnabled, setAutoSyncEnabled, triggerSync, retryFailed, notifyLocalChange],
+    [snapshot, autoSyncEnabled, setAutoSyncEnabled, triggerSync, retryFailed, discardFailed, notifyLocalChange],
   );
 
   return <SyncContext.Provider value={value}>{children}</SyncContext.Provider>;

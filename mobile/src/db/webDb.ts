@@ -247,6 +247,20 @@ export const webDb: LocalDatabase = {
     }
   },
 
+  async discardFailed(): Promise<void> {
+    const db = getDb();
+    const [muts, ups] = await Promise.all([
+      db.sync_outbox.filter((m) => m.attempts >= MAX_ATTEMPTS).toArray(),
+      db.pending_uploads.filter((u) => u.attempts >= MAX_ATTEMPTS).toArray(),
+    ]);
+    if (muts.length > 0) {
+      await db.sync_outbox.bulkDelete(muts.map((m) => m.idempotency_key));
+    }
+    if (ups.length > 0) {
+      await db.pending_uploads.bulkDelete(ups.map((u) => u.id));
+    }
+  },
+
   async markMutationsSyncing(keys: string[]): Promise<void> {
     if (keys.length === 0) return;
     const db = getDb();

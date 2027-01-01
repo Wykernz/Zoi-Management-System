@@ -698,9 +698,27 @@ export default function OrdersScreen() {
     );
 
     const nextStatus: Order['status'] = finalDone ? 'completed' : anyDone ? 'in_progress' : 'pending';
+    const isPaymentStep = step.step_key === 'payment_verified';
+    const totalAmt = Number(order.total_amount || 0);
+    const currentPaid = Number(order.amount_paid || 0);
+    const nextPaymentStatus: Order['payment_status'] = isPaymentStep
+      ? targetCompleted
+        ? 'fully_paid'
+        : currentPaid >= totalAmt && totalAmt > 0
+          ? 'unpaid'
+          : order.payment_status
+      : order.payment_status;
+    const nextAmountPaid = isPaymentStep
+      ? targetCompleted
+        ? Math.max(currentPaid, totalAmt)
+        : 0
+      : order.amount_paid;
+
     const updatedOrder: Order = {
       ...order,
       status: nextStatus,
+      payment_status: nextPaymentStatus,
+      amount_paid: nextAmountPaid,
       completed_at: finalDone ? ts : null,
       updated_at: ts,
       _pending: true,
@@ -789,6 +807,8 @@ export default function OrdersScreen() {
       ...order,
       status: 'completed',
       fulfillment_status: 'fulfilled',
+      payment_status: 'fully_paid',
+      amount_paid: Math.max(Number(order.amount_paid || 0), Number(order.total_amount || 0)),
       completed_at: ts,
       updated_at: ts,
       _pending: true,

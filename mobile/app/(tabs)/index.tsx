@@ -17,8 +17,9 @@ import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
 import { GlassSurface } from '@/components/GlassSurface';
 import { ProductTallyCard } from '@/components/ProductTallyCard';
-import { formatMoney, glassCard, glassCardDark, theme } from '@/theme';
+import { formatMoney, glassCard, glassCardDark, glassPill, glassPillActive, theme } from '@/theme';
 import { useResponsive } from '@/utils/responsive';
+import { hapticLight } from '@/utils/haptics';
 import type { Customer, DashboardKpis, Expense, InventoryItem, Order, OrderFulfillmentStep, OrderItem } from '@/types/models';
 
 export default function DashboardScreen() {
@@ -27,6 +28,8 @@ export default function DashboardScreen() {
   const { kpiBasis, contentStyle } = useResponsive();
   const router = useRouter();
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
+  const [kpiRange, setKpiRange] = useState<'month' | 'all' | null>(null);
+  const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
   const [recentOrders, setRecentOrders] = useState<
@@ -45,7 +48,7 @@ export default function DashboardScreen() {
 
     setOrders(loadedOrders);
     setOrderItems(loadedItems);
-    setKpis(computeDashboardKpis(loadedOrders, expenses, inventory));
+    setKpis(computeDashboardKpis(loadedOrders, expenses, inventory, steps));
 
     const customerMap = new Map(customers.map((c) => [c.id, c.name]));
     const stepsByOrder = new Map<string, OrderFulfillmentStep[]>();
@@ -85,7 +88,17 @@ export default function DashboardScreen() {
     loadLocal();
   }, [loadLocal, dataVersion]);
 
-  const maxTrend = Math.max(1, ...(kpis?.trend.map((t) => t.sales) ?? [1]));
+  const trend = kpis?.trend ?? [];
+  const maxTrend = Math.max(1, ...trend.map((t) => t.sales));
+  const trendTotal14d = trend.reduce((sum, t) => sum + t.sales, 0);
+  const trendOrders14d = trend.reduce((sum, t) => sum + t.orders, 0);
+  const effectiveRange: 'month' | 'all' =
+    kpiRange ??
+    ((kpis?.sales_this_month ?? 0) === 0 && (kpis?.sales_all_time ?? 0) > 0 ? 'all' : 'month');
+  const displaySales = effectiveRange === 'all' ? kpis?.sales_all_time : kpis?.sales_this_month;
+  const displayExpenses = effectiveRange === 'all' ? kpis?.expenses_all_time : kpis?.expenses_this_month;
+  const displayProfit = effectiveRange === 'all' ? kpis?.net_profit_all_time : kpis?.net_profit_this_month;
+  const selectedDay = selectedDayIdx !== null ? trend[selectedDayIdx] ?? null : null;
 
   return (
     <LiquidBackdrop>
@@ -114,12 +127,59 @@ export default function DashboardScreen() {
           <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
         }
       >
+        {/* Period Switcher (This Month vs All Time) */}
+        <View style={styles.rangeRow}>
+          <Pressable
+            onPress={() => {
+              hapticLight();
+              setKpiRange('month');
+            }}
+            style={[styles.rangePill, effectiveRange === 'month' && styles.rangePillActive]}
+          >
+            <Text style={[styles.rangeText, effectiveRange === 'month' && styles.rangeTextActive]}>
+              This Month
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              hapticLight();
+              setKpiRange('all');
+            }}
+            style={[styles.rangePill, effectiveRange === 'all' && styles.rangePillActive]}
+          >
+            <Text style={[styles.rangeText, effectiveRange === 'all' && styles.rangeTextActive]}>
+              All Time
+            </Text>
+          </Pressable>
+        </View>
+
         {/* KPI Grid — Figma Bakery Management System icon-backed frosted cards */}
         <View style={styles.grid}>
           <KpiCard basis={kpiBasis} icon="cash-outline" label="Sales Today" value={formatMoney(kpis?.sales_today)} sub={`${kpis?.completed_orders ?? 0} completed`} tone="primary" />
-          <KpiCard basis={kpiBasis} icon="trending-up-outline" label="Sales (Month)" value={formatMoney(kpis?.sales_this_month)} sub={`${kpis?.total_orders ?? 0} active orders`} tone="accent" />
-          <KpiCard basis={kpiBasis} icon="wallet-outline" label="Expenses (Month)" value={formatMoney(kpis?.expenses_this_month)} sub={`Today: ${formatMoney(kpis?.expenses_today)}`} tone="warning" />
-          <KpiCard basis={kpiBasis} icon="sparkles-outline" label="Net Profit" value={formatMoney(kpis?.net_profit_this_month)} sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`} tone={(kpis?.net_profit_this_month ?? 0) >= 0 ? 'success' : 'danger'} />
+          <KpiCard
+            basis={kpiBasis}
+            icon="trending-up-outline"
+            label={effectiveRange === 'all' ? 'Total Sales' : 'Sales (Month)'}
+            value={formatMoney(displaySales)}
+            sub={`${kpis?.total_orders ?? 0} active orders`}
+            tone="accent"
+          />
+          <KpiCard
+            basis={kpiBasis}
+            icon="wallet-outline"
+            label={effectiveRange === 'all' ? 'Total Expenses' : 'Expenses (Month)'}
+            value={formatMoney(displayExpenses)}
+            sub={`Today: ${formatMoney(kpis?.expenses_today)}`}
+            tone="warning"
+          />
+          <KpiCard
+            basis={kpiBasis}
+            icon="sparkles-outline"
+            label={effectiveRange === 'all' ? 'Net Profit (All)' : 'Net Profit'}
+            value={formatMoney(displayProfit)}
+            sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`}
+            tone={(displayProfit ?? 0) >= 0 ? 'success' : 'danger'}
+          />
         </View>
 
         {/* Quick Status Row */}
@@ -150,26 +210,59 @@ export default function DashboardScreen() {
 
         {/* 14-Day Sales Chart */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>14-Day Sales Trend</Text>
-          <Text style={styles.cardSub}>Computed locally so totals update immediately offline</Text>
+          <View style={styles.rowBetween}>
+            <View>
+              <Text style={styles.cardTitle}>14-Day Sales Trend</Text>
+              <Text style={styles.cardSub}>
+                {selectedDay
+                  ? `${selectedDay.label}: ${formatMoney(selectedDay.sales)} (${selectedDay.orders} ${selectedDay.orders === 1 ? 'order' : 'orders'})`
+                  : `${formatMoney(trendTotal14d)} across ${trendOrders14d} ${trendOrders14d === 1 ? 'order' : 'orders'}`}
+              </Text>
+            </View>
+            {selectedDay ? (
+              <Pressable onPress={() => setSelectedDayIdx(null)}>
+                <Text style={styles.link}>Reset</Text>
+              </Pressable>
+            ) : null}
+          </View>
           <View style={styles.chart}>
-            {(kpis?.trend ?? []).map((point) => {
-              const h = point.sales > 0 ? Math.max(8, Math.round((point.sales / maxTrend) * 100)) : 4;
+            {trend.map((point, idx) => {
+              const h = point.sales > 0 ? Math.max(10, Math.round((point.sales / maxTrend) * 100)) : 5;
+              const isSelected = selectedDayIdx === idx;
               return (
-                <View key={point.date} style={styles.barCol}>
+                <Pressable
+                  key={point.date}
+                  onPress={() => {
+                    hapticLight();
+                    setSelectedDayIdx(isSelected ? null : idx);
+                  }}
+                  style={styles.barCol}
+                  accessibilityLabel={`${point.label}: ${formatMoney(point.sales)}`}
+                >
                   <View
                     style={[
                       styles.bar,
                       {
                         height: `${h}%`,
-                        backgroundColor: point.sales > 0 ? theme.primary : theme.surfaceAlt,
+                        backgroundColor: isSelected
+                          ? theme.accent
+                          : point.sales > 0
+                            ? theme.primary
+                            : theme.surfaceAlt,
                       },
                     ]}
                   />
-                </View>
+                </Pressable>
               );
             })}
           </View>
+          {trend.length >= 14 ? (
+            <View style={styles.chartAxis}>
+              <Text style={styles.axisLbl}>{trend[0].label}</Text>
+              <Text style={styles.axisLbl}>{trend[6].label}</Text>
+              <Text style={styles.axisLbl}>Today</Text>
+            </View>
+          ) : null}
         </View>
 
         {/* Recent Orders */}
@@ -257,6 +350,19 @@ const styles = StyleSheet.create({
   safe: { flex: 1, backgroundColor: 'transparent' },
   logoutBtn: { ...glassCardDark, padding: 8 },
   body: { padding: 16, gap: 12, paddingBottom: 104 },
+  rangeRow: { flexDirection: 'row', gap: 8 },
+  rangePill: {
+    ...glassPill,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    minHeight: 34,
+    justifyContent: 'center',
+  },
+  rangePillActive: {
+    ...glassPillActive,
+  },
+  rangeText: { fontSize: 12, fontWeight: '600', color: theme.muted },
+  rangeTextActive: { color: '#140B08', fontWeight: '700' },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   kpiWrap: {
     flexBasis: '48%',
@@ -302,6 +408,12 @@ const styles = StyleSheet.create({
   chart: { flexDirection: 'row', alignItems: 'flex-end', height: 110, gap: 5, marginTop: 14 },
   barCol: { flex: 1, height: '100%', justifyContent: 'flex-end' },
   bar: { width: '100%', borderRadius: 999 },
+  chartAxis: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 6,
+  },
+  axisLbl: { fontSize: 10, color: theme.muted, fontWeight: '600' },
   rowBetween: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   link: { fontSize: 12, fontWeight: '600', color: theme.accent },
   empty: { fontSize: 13, color: theme.muted, textAlign: 'center', paddingVertical: 16 },

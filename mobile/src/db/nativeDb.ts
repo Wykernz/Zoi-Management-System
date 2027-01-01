@@ -280,6 +280,13 @@ export const nativeDb: LocalDatabase = {
     await db.runAsync('UPDATE pending_uploads SET attempts = 0, next_retry_at = 0');
   },
 
+  async discardFailed(): Promise<void> {
+    const db = await getDb();
+    uploadErrors.clear();
+    await db.runAsync('DELETE FROM sync_outbox WHERE attempts >= ?', [MAX_ATTEMPTS]);
+    await db.runAsync('DELETE FROM pending_uploads WHERE attempts >= ?', [MAX_ATTEMPTS]);
+  },
+
   async markMutationsSyncing(_keys: string[]): Promise<void> {
     // Keep SCHEMA_VERSION = 1 unchanged so existing on-device SQLite orders are never migrated/reset;
     // in-flight guard lives inside SyncManager while failed/pending state tracks retries via attempts.
