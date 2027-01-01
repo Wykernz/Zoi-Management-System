@@ -59,6 +59,11 @@ export function buildChecklistSteps(orderId: string, type: FulfillmentType): Ord
   }));
 }
 
+export function safeNum(value: unknown): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function computeDashboardKpis(
   orders: Order[],
   expenses: Expense[],
@@ -82,36 +87,36 @@ export function computeDashboardKpis(
 
   const salesToday = activeOrders
     .filter((o) => orderBusinessDay(o) === today)
-    .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+    .reduce((sum, o) => sum + safeNum(o.total_amount), 0);
 
   const salesMonth = activeOrders
     .filter((o) => orderBusinessDay(o).slice(0, 7) === monthPrefix)
-    .reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+    .reduce((sum, o) => sum + safeNum(o.total_amount), 0);
 
-  const salesAllTime = activeOrders.reduce((sum, o) => sum + Number(o.total_amount || 0), 0);
+  const salesAllTime = activeOrders.reduce((sum, o) => sum + safeNum(o.total_amount), 0);
 
   const activeExpenses = expenses.filter((e) => !e.deleted_at);
   const expensesToday = activeExpenses
     .filter((e) => toManilaDateKey(e.expense_date) === today)
-    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    .reduce((sum, e) => sum + safeNum(e.amount), 0);
   const expensesMonth = activeExpenses
     .filter((e) => toManilaDateKey(e.expense_date).slice(0, 7) === monthPrefix)
-    .reduce((sum, e) => sum + Number(e.amount || 0), 0);
-  const expensesAllTime = activeExpenses.reduce((sum, e) => sum + Number(e.amount || 0), 0);
+    .reduce((sum, e) => sum + safeNum(e.amount), 0);
+  const expensesAllTime = activeExpenses.reduce((sum, e) => sum + safeNum(e.amount), 0);
 
   const isOrderPaid = (o: Order): boolean =>
     o.payment_status === 'fully_paid' ||
     paidStepOrderIds.has(o.id) ||
-    (Number(o.total_amount || 0) > 0 && Number(o.amount_paid || 0) >= Number(o.total_amount || 0) - 0.005);
+    (safeNum(o.total_amount) > 0 && safeNum(o.amount_paid) >= safeNum(o.total_amount) - 0.005);
 
-  const unpaidOrders = activeOrders.filter((o) => !isOrderPaid(o) && Number(o.total_amount || 0) > 0);
+  const unpaidOrders = activeOrders.filter((o) => !isOrderPaid(o) && safeNum(o.total_amount) > 0);
   const unpaidBalance = unpaidOrders.reduce(
-    (sum, o) => sum + Math.max(0, Number(o.total_amount || 0) - Number(o.amount_paid || 0)),
+    (sum, o) => sum + Math.max(0, safeNum(o.total_amount) - safeNum(o.amount_paid)),
     0,
   );
 
   const lowStockCount = inventory.filter(
-    (i) => !i.deleted_at && Number(i.current_stock || 0) <= Number(i.reorder_level || 0),
+    (i) => !i.deleted_at && safeNum(i.current_stock) <= safeNum(i.reorder_level),
   ).length;
 
   const trend: DashboardKpis['trend'] = [];
@@ -121,7 +126,7 @@ export function computeDashboardKpis(
     trend.push({
       date: key,
       label,
-      sales: Math.round(dayOrders.reduce((s, o) => s + Number(o.total_amount || 0), 0) * 100) / 100,
+      sales: Math.round(dayOrders.reduce((s, o) => s + safeNum(o.total_amount), 0) * 100) / 100,
       orders: dayOrders.length,
     });
   }
@@ -204,14 +209,14 @@ export function computeProductTally(
 
   for (const item of orderItems) {
     if (item.deleted_at || !matchingOrderIds.has(item.order_id)) continue;
-    const qty = Math.max(0, Number(item.quantity || 0));
+    const qty = Math.max(0, safeNum(item.quantity));
     if (qty <= 0) continue;
 
     const rawName = (item.product_name_snapshot || 'Unnamed Product').trim() || 'Unnamed Product';
     const key = rawName.toLowerCase();
     const rawVariant = (item.variant_name_snapshot || 'Regular').trim() || 'Regular';
     const variantKey = rawVariant.toLowerCase();
-    const lineSales = Number(item.line_total || Number(item.unit_price || 0) * qty || 0);
+    const lineSales = safeNum(item.line_total) || safeNum(item.unit_price) * qty;
 
     let entry = productMap.get(key);
     if (!entry) {

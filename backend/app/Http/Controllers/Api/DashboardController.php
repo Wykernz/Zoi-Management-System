@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api;
 use App\Enums\OrderStatus;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
-use App\Models\Expense;
 use App\Models\InventoryItem;
 use App\Models\Order;
 use Illuminate\Http\JsonResponse;
@@ -16,6 +15,7 @@ class DashboardController extends Controller
 {
     public function __invoke(Request $request): JsonResponse
     {
+        $startedAt = microtime(true);
         $now = now();
         $todayStart = $now->copy()->startOfDay()->format('Y-m-d H:i:s');
         $todayEnd = $now->copy()->endOfDay()->format('Y-m-d H:i:s');
@@ -37,8 +37,14 @@ class DashboardController extends Controller
                 SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) AS pending_orders,
                 SUM(CASE WHEN status IN (?, ?) THEN 1 ELSE 0 END) AS in_progress_orders,
                 SUM(CASE WHEN status = ? THEN 1 ELSE 0 END) AS completed_orders,
-                SUM(CASE WHEN status != ? AND payment_status IN (?, ?) THEN 1 ELSE 0 END) AS unpaid_orders_count,
-                COALESCE(SUM(CASE WHEN status != ? AND payment_status IN (?, ?) AND total_amount > amount_paid THEN (total_amount - amount_paid) ELSE 0 END), 0) AS unpaid_balance_total
+                SUM(CASE WHEN status != ? AND total_amount > 0 AND payment_status IN (?, ?) AND NOT EXISTS (
+                    SELECT 1 FROM order_fulfillment_steps s
+                    WHERE s.order_id = orders.id AND s.step_key = 'payment_verified' AND s.is_completed = ? AND s.deleted_at IS NULL
+                ) THEN 1 ELSE 0 END) AS unpaid_orders_count,
+                COALESCE(SUM(CASE WHEN status != ? AND total_amount > 0 AND payment_status IN (?, ?) AND total_amount > amount_paid AND NOT EXISTS (
+                    SELECT 1 FROM order_fulfillment_steps s
+                    WHERE s.order_id = orders.id AND s.step_key = 'payment_verified' AND s.is_completed = ? AND s.deleted_at IS NULL
+                ) THEN (total_amount - amount_paid) ELSE 0 END), 0) AS unpaid_balance_total
                 ",
                 [
                     OrderStatus::Cancelled->value, $todayStart, $todayEnd,
@@ -48,8 +54,8 @@ class DashboardController extends Controller
                     OrderStatus::Draft->value, OrderStatus::Pending->value,
                     OrderStatus::Confirmed->value, OrderStatus::InProgress->value,
                     OrderStatus::Completed->value,
-                    OrderStatus::Cancelled->value, PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value,
-                    OrderStatus::Cancelled->value, PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value,
+                    OrderStatus::Cancelled->value, PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value, true,
+                    OrderStatus::Cancelled->value, PaymentStatus::Unpaid->value, PaymentStatus::PartiallyPaid->value, true,
                 ]
             )
             ->first();
@@ -129,8 +135,11 @@ class DashboardController extends Controller
         ]);
 
         $etag = '"'.md5((string) $response->getContent()).'"';
+        $dbMs = (int) round((microtime(true) - $startedAt) * 1000);
         $response->setEtag($etag);
         $response->header('Cache-Control', 'private, max-age=5');
+        $response->header('X-Server-Db-Ms', (string) $dbMs);
+        $response->header('Server-Timing', "db;dur={$dbMs}, total;dur={$dbMs}");
         if ($request->headers->get('If-None-Match') === $etag) {
             $response->setNotModified();
         }

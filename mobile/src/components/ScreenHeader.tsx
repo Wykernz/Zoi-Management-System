@@ -19,8 +19,14 @@ export function ScreenHeader({ title, subtitle, right }: Props) {
           style={[styles.logo, isCompact && styles.logoCompact]}
         />
         <View style={styles.textWrap}>
-          <Text style={[styles.title, isCompact && styles.titleCompact]}>{title}</Text>
-          {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+          <Text style={[styles.title, isCompact && styles.titleCompact]} numberOfLines={1}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text style={styles.subtitle} numberOfLines={1}>
+              {subtitle}
+            </Text>
+          ) : null}
         </View>
       </View>
       <View style={styles.right}>
@@ -61,6 +67,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
     flexShrink: 1,
+    minWidth: 0,
   },
   logo: {
     width: 38,
@@ -72,6 +79,7 @@ const styles = StyleSheet.create({
   },
   textWrap: {
     flexShrink: 1,
+    minWidth: 0,
   },
   title: {
     fontSize: 22,

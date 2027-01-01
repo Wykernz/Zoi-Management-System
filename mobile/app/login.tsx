@@ -3,11 +3,13 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useAuth } from '@/auth/AuthContext';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
@@ -41,11 +43,17 @@ export default function LoginScreen() {
 
   return (
     <LiquidBackdrop variant="hero">
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={styles.root}
-      >
-        <View style={styles.heroHeader}>
+      <SafeAreaView style={{ flex: 1 }} edges={['top', 'bottom']}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          <ScrollView
+            contentContainerStyle={styles.root}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View style={styles.heroHeader}>
           <Image source={require('../assets/logo.png')} style={styles.heroLogo} />
           <Text style={styles.heroEyebrow}>Patisserie de Zoi</Text>
           <Text style={styles.heroTitle}>Cloud Sync</Text>
@@ -107,14 +115,16 @@ export default function LoginScreen() {
           <Text style={styles.footerSub}>Patisserie de Zoi</Text>
           <Text style={styles.footerBrand}>Local-First · iOS 26 Edition</Text>
         </View>
-      </KeyboardAvoidingView>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
     </LiquidBackdrop>
   );
 }
 
 const styles = StyleSheet.create({
   root: {
-    flex: 1,
+    flexGrow: 1,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
