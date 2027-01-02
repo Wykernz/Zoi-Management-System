@@ -14,7 +14,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { generateUuid, localDb } from '@/db';
+import { generateUuid, localDb, safeNum } from '@/db';
+import { toManilaDateKey } from '@/utils/datetime';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
@@ -52,7 +53,7 @@ const ExpenseRow = React.memo(function ExpenseRow({
   return (
     <View style={styles.card}>
       {imgSrc ? <Image source={{ uri: imgSrc }} style={styles.thumb} /> : null}
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.rowGap}>
           <Text style={styles.name}>{e.description}</Text>
           {e._pending ? <Text style={styles.pending}>Saved offline</Text> : null}
@@ -123,7 +124,8 @@ export default function ExpensesScreen() {
   };
 
   const save = async () => {
-    if (!description.trim() || !Number(amount) || saving) return;
+    const parsedAmt = safeNum(amount);
+    if (!description.trim() || parsedAmt <= 0 || saving) return;
     setSaving(true);
     try {
       const ts = nowIso();
@@ -132,7 +134,7 @@ export default function ExpensesScreen() {
         id,
         category,
         description: description.trim(),
-        amount: Math.round(Number(amount) * 100) / 100,
+        amount: Math.round(parsedAmt * 100) / 100,
         expense_date: expenseDate || todayIsoDate(),
         payment_method: 'cash',
         receipt_url: null,
@@ -198,8 +200,8 @@ export default function ExpensesScreen() {
   const monthTotal = useMemo(() => {
     const monthPrefix = todayIsoDate().slice(0, 7);
     return expenses
-      .filter((e) => (e.expense_date ?? '').slice(0, 7) === monthPrefix)
-      .reduce((sum, e) => sum + Number(e.amount || 0), 0);
+      .filter((e) => toManilaDateKey(e.expense_date).slice(0, 7) === monthPrefix)
+      .reduce((sum, e) => sum + safeNum(e.amount), 0);
   }, [expenses]);
 
   const renderExpense = useCallback(
@@ -281,10 +283,10 @@ export default function ExpensesScreen() {
               ) : null}
 
               <View style={{ flexDirection: 'row', gap: 8 }}>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <AppButton label="Gallery" variant="outline" icon="images-outline" compact fullWidth onPress={handleGallery} />
                 </View>
-                <View style={{ flex: 1 }}>
+                <View style={{ flex: 1, minWidth: 0 }}>
                   <AppButton label="Camera" variant="outline" icon="camera-outline" compact fullWidth onPress={handleCamera} />
                 </View>
               </View>

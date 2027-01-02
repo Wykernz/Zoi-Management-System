@@ -38,7 +38,7 @@ const InventoryRow = React.memo(function InventoryRow({
   return (
     <View style={styles.card}>
       <View style={styles.topRow}>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.rowGap}>
             <Text style={styles.name}>{item.name}</Text>
             {isLow ? <Text style={styles.lowBadge}>Low Stock</Text> : null}

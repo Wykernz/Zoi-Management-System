@@ -19,6 +19,7 @@ import { GlassSurface } from '@/components/GlassSurface';
 import { ProductTallyCard } from '@/components/ProductTallyCard';
 import { SkeletonCard } from '@/components/SkeletonCard';
 import { formatMoney, glassCard, glassCardDark, glassPill, glassPillActive, theme } from '@/theme';
+import { manilaWeekBounds } from '@/utils/datetime';
 import { useResponsive } from '@/utils/responsive';
 import { hapticLight } from '@/utils/haptics';
 import type {
@@ -36,14 +37,14 @@ type RecentOrderRowData = Order & { customerName: string; progress: number };
 export default function DashboardScreen() {
   const { user, isCloudConnected } = useAuth();
   const { dataVersion, triggerSync, status } = useSync();
-  const { kpiBasis, contentStyle, isDesktop } = useResponsive();
+  const { kpiBasis, contentStyle, isDesktop, isCompact } = useResponsive();
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const mountedRef = useRef(true);
 
   const [kpis, setKpis] = useState<DashboardKpis | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [kpiRange, setKpiRange] = useState<'month' | 'all' | null>(null);
+  const [kpiRange, setKpiRange] = useState<'week' | 'month' | 'all' | null>(null);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
   const [orderItems, setOrderItems] = useState<OrderItem[]>([]);
@@ -127,12 +128,54 @@ export default function DashboardScreen() {
     };
   }, [kpis]);
 
-  const effectiveRange: 'month' | 'all' =
+  const weekRangeLabel = useMemo(() => manilaWeekBounds().label, []);
+  const effectiveRange: 'week' | 'month' | 'all' =
     kpiRange ??
-    ((kpis?.sales_this_month ?? 0) === 0 && (kpis?.sales_all_time ?? 0) > 0 ? 'all' : 'month');
-  const displaySales = effectiveRange === 'all' ? kpis?.sales_all_time : kpis?.sales_this_month;
-  const displayExpenses = effectiveRange === 'all' ? kpis?.expenses_all_time : kpis?.expenses_this_month;
-  const displayProfit = effectiveRange === 'all' ? kpis?.net_profit_all_time : kpis?.net_profit_this_month;
+    ((kpis?.sales_this_week ?? 0) > 0
+      ? 'week'
+      : (kpis?.sales_all_time ?? 0) > 0
+        ? 'all'
+        : 'week');
+  const displaySales =
+    effectiveRange === 'week'
+      ? kpis?.sales_this_week
+      : effectiveRange === 'all'
+        ? kpis?.sales_all_time
+        : kpis?.sales_this_month;
+  const displayExpenses =
+    effectiveRange === 'week'
+      ? kpis?.expenses_this_week
+      : effectiveRange === 'all'
+        ? kpis?.expenses_all_time
+        : kpis?.expenses_this_month;
+  const displayProfit =
+    effectiveRange === 'week'
+      ? kpis?.net_profit_this_week
+      : effectiveRange === 'all'
+        ? kpis?.net_profit_all_time
+        : kpis?.net_profit_this_month;
+  const salesCardLabel =
+    effectiveRange === 'week'
+      ? 'Sales (This Week)'
+      : effectiveRange === 'all'
+        ? 'Total Sales'
+        : 'Sales (Month)';
+  const salesCardSub =
+    effectiveRange === 'week'
+      ? `${kpis?.orders_this_week ?? 0} orders · ${weekRangeLabel}`
+      : `${kpis?.total_orders ?? 0} active orders`;
+  const expensesCardLabel =
+    effectiveRange === 'week'
+      ? 'Expenses (Week)'
+      : effectiveRange === 'all'
+        ? 'Total Expenses'
+        : 'Expenses (Month)';
+  const profitCardLabel =
+    effectiveRange === 'week'
+      ? 'Net Profit (Week)'
+      : effectiveRange === 'all'
+        ? 'Net Profit (All)'
+        : 'Net Profit (Month)';
   const selectedDay = selectedDayIdx !== null ? trend[selectedDayIdx] ?? null : null;
 
   const openOrders = useCallback(() => router.push('/(tabs)/orders'), [router]);
@@ -186,40 +229,40 @@ export default function DashboardScreen() {
             </View>
           ) : (
             <>
-              {/* Period Switcher (This Month vs All Time) */}
+              {/* Period Switcher (This Week / This Month / All Time) */}
               <View style={styles.rangeRow}>
-                <Pressable
-                  onPress={() => {
-                    hapticLight();
-                    setKpiRange('month');
-                  }}
-                  style={[styles.rangePill, effectiveRange === 'month' && styles.rangePillActive]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: effectiveRange === 'month' }}
-                >
-                  <Text style={[styles.rangeText, effectiveRange === 'month' && styles.rangeTextActive]}>
-                    This Month
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => {
-                    hapticLight();
-                    setKpiRange('all');
-                  }}
-                  style={[styles.rangePill, effectiveRange === 'all' && styles.rangePillActive]}
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: effectiveRange === 'all' }}
-                >
-                  <Text style={[styles.rangeText, effectiveRange === 'all' && styles.rangeTextActive]}>
-                    All Time
-                  </Text>
-                </Pressable>
+                {(
+                  [
+                    { key: 'week', label: 'This Week' },
+                    { key: 'month', label: 'This Month' },
+                    { key: 'all', label: 'All Time' },
+                  ] as const
+                ).map((item) => {
+                  const active = effectiveRange === item.key;
+                  return (
+                    <Pressable
+                      key={item.key}
+                      onPress={() => {
+                        hapticLight();
+                        setKpiRange(item.key);
+                      }}
+                      style={[styles.rangePill, active && styles.rangePillActive]}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <Text style={[styles.rangeText, active && styles.rangeTextActive]}>
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
 
               {/* KPI Grid — 2-col on mobile, 4-col on tablet/desktop */}
               <View style={styles.grid}>
                 <KpiCard
                   basis={kpiBasis}
+                  compact={isCompact}
                   icon="cash-outline"
                   label="Sales Today"
                   value={formatMoney(kpis?.sales_today)}
@@ -228,24 +271,27 @@ export default function DashboardScreen() {
                 />
                 <KpiCard
                   basis={kpiBasis}
+                  compact={isCompact}
                   icon="trending-up-outline"
-                  label={effectiveRange === 'all' ? 'Total Sales' : 'Sales (Month)'}
+                  label={salesCardLabel}
                   value={formatMoney(displaySales)}
-                  sub={`${kpis?.total_orders ?? 0} active orders`}
+                  sub={salesCardSub}
                   tone="accent"
                 />
                 <KpiCard
                   basis={kpiBasis}
+                  compact={isCompact}
                   icon="wallet-outline"
-                  label={effectiveRange === 'all' ? 'Total Expenses' : 'Expenses (Month)'}
+                  label={expensesCardLabel}
                   value={formatMoney(displayExpenses)}
                   sub={`Today: ${formatMoney(kpis?.expenses_today)}`}
                   tone="warning"
                 />
                 <KpiCard
                   basis={kpiBasis}
+                  compact={isCompact}
                   icon="sparkles-outline"
-                  label={effectiveRange === 'all' ? 'Net Profit (All)' : 'Net Profit'}
+                  label={profitCardLabel}
                   value={formatMoney(displayProfit)}
                   sub={`Unpaid: ${formatMoney(kpis?.unpaid_balance_total)}`}
                   tone={(displayProfit ?? 0) >= 0 ? 'success' : 'danger'}
@@ -402,6 +448,7 @@ const KpiCard = React.memo(function KpiCard({
   sub,
   tone,
   basis,
+  compact = false,
 }: {
   icon: React.ComponentProps<typeof Ionicons>['name'];
   label: string;
@@ -409,6 +456,7 @@ const KpiCard = React.memo(function KpiCard({
   sub: string;
   tone: 'primary' | 'accent' | 'warning' | 'success' | 'danger';
   basis: '23%' | '47%';
+  compact?: boolean;
 }) {
   const accentColor =
     tone === 'accent'
@@ -425,15 +473,22 @@ const KpiCard = React.memo(function KpiCard({
       intensity={44}
       borderRadius={22}
       style={[styles.kpiWrap, { flexBasis: basis }]}
-      contentStyle={styles.kpiContent}
+      contentStyle={[styles.kpiContent, compact && styles.kpiContentCompact]}
     >
       <View style={styles.kpiHeaderRow}>
         <View style={[styles.kpiIconBadge, { borderColor: accentColor }]}>
-          <Ionicons name={icon} size={18} color={accentColor} />
+          <Ionicons name={icon} size={compact ? 16 : 18} color={accentColor} />
         </View>
         <Text style={styles.kpiLabel} numberOfLines={1}>{label}</Text>
       </View>
-      <Text style={styles.kpiValue} numberOfLines={1}>{value}</Text>
+      <Text
+        style={[styles.kpiValue, compact && styles.kpiValueCompact]}
+        numberOfLines={1}
+        adjustsFontSizeToFit
+        minimumFontScale={0.78}
+      >
+        {value}
+      </Text>
       <Text style={styles.kpiSub} numberOfLines={1}>{sub}</Text>
     </GlassSurface>
   );
@@ -468,7 +523,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   retryBtnText: { fontSize: 12, fontWeight: '700', color: '#140B08' },
-  rangeRow: { flexDirection: 'row', gap: 8 },
+  rangeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   rangePill: {
     ...glassPill,
     paddingHorizontal: 14,
@@ -485,11 +540,15 @@ const styles = StyleSheet.create({
   kpiWrap: {
     flexBasis: '47%',
     flexGrow: 1,
-    minWidth: 140,
+    minWidth: 135,
   },
   kpiContent: {
     padding: 15,
     gap: 6,
+  },
+  kpiContentCompact: {
+    padding: 12,
+    gap: 5,
   },
   kpiHeaderRow: {
     flexDirection: 'row',
@@ -507,6 +566,7 @@ const styles = StyleSheet.create({
   },
   kpiLabel: { fontSize: 11, fontWeight: '600', color: theme.muted, flex: 1 },
   kpiValue: { fontSize: 19, fontWeight: '700', color: theme.ink, letterSpacing: -0.4 },
+  kpiValueCompact: { fontSize: 16 },
   kpiSub: { fontSize: 11, color: theme.muted },
   statusRow: { flexDirection: 'row', gap: 10 },
   miniCard: {

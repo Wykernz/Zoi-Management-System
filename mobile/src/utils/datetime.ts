@@ -57,6 +57,30 @@ export function manilaDateDaysAgo(daysAgo: number): { key: string; label: string
   }
 }
 
+/**
+ * Returns the Monday–Sunday date bounds (YYYY-MM-DD) for the current week in Asia/Manila.
+ */
+export function manilaWeekBounds(): { start: string; end: string; label: string } {
+  const todayKey = todayManilaDate();
+  const base = new Date(`${todayKey}T12:00:00+08:00`);
+  const dayOfWeek = base.getUTCDay(); // 0 = Sun, 1 = Mon ... 6 = Sat (at 12:00+08 == 04:00 UTC same day)
+  const diffToMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+  const startDate = new Date(base.getTime() - diffToMonday * 24 * 60 * 60 * 1000);
+  const endDate = new Date(startDate.getTime() + 6 * 24 * 60 * 60 * 1000);
+  const start = toManilaDateKey(startDate);
+  const end = toManilaDateKey(endDate);
+  try {
+    const fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: MANILA_TZ,
+      month: 'short',
+      day: 'numeric',
+    });
+    return { start, end, label: `${fmt.format(startDate)} – ${fmt.format(endDate)}` };
+  } catch {
+    return { start, end, label: `${start.slice(5)} – ${end.slice(5)}` };
+  }
+}
+
 export function formatManilaDate(value?: string | null): string {
   if (!value) return '—';
   const parsed = new Date(value.length === 10 ? `${value}T00:00:00+08:00` : value);

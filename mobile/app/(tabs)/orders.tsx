@@ -910,14 +910,28 @@ export default function OrdersScreen() {
     () => orders.filter((o) => o.status === 'pending' || o.status === 'draft').length,
     [orders],
   );
+  const paidStepOrderIds = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of allSteps) {
+      if (!s.deleted_at && s.step_key === 'payment_verified' && s.is_completed) {
+        set.add(s.order_id);
+      }
+    }
+    return set;
+  }, [allSteps]);
+
+  const isOrderUnpaid = useCallback(
+    (o: Order) =>
+      o.status !== 'cancelled' &&
+      o.payment_status !== 'fully_paid' &&
+      !paidStepOrderIds.has(o.id) &&
+      Number(o.total_amount || 0) - Number(o.amount_paid || 0) > 0.009,
+    [paidStepOrderIds],
+  );
+
   const unpaidCount = useMemo(
-    () =>
-      orders.filter(
-        (o) =>
-          o.status !== 'cancelled' &&
-          Number(o.total_amount) - Number(o.amount_paid) > 0.009,
-      ).length,
-    [orders],
+    () => orders.filter(isOrderUnpaid).length,
+    [orders, isOrderUnpaid],
   );
   const needsSyncCount = useMemo(
     () => orders.filter((o) => o._pending).length,
@@ -929,10 +943,7 @@ export default function OrdersScreen() {
     return orders.filter((o) => {
       if (filterType === 'delivery' && o.fulfillment_type !== 'delivery') return false;
       if (filterType === 'pickup' && o.fulfillment_type !== 'pickup') return false;
-      if (
-        filterType === 'unpaid' &&
-        (o.status === 'cancelled' || Number(o.total_amount) - Number(o.amount_paid) <= 0.009)
-      ) {
+      if (filterType === 'unpaid' && !isOrderUnpaid(o)) {
         return false;
       }
       if (filterType === 'needs_sync' && !o._pending) return false;

@@ -20,17 +20,23 @@ class DashboardController extends Controller
         $todayStart = $now->copy()->startOfDay()->format('Y-m-d H:i:s');
         $todayEnd = $now->copy()->endOfDay()->format('Y-m-d H:i:s');
         $todayDate = $now->toDateString();
+        $weekStart = $now->copy()->startOfWeek()->format('Y-m-d H:i:s');
+        $weekEnd = $now->copy()->endOfWeek()->format('Y-m-d H:i:s');
+        $weekStartDate = $now->copy()->startOfWeek()->toDateString();
+        $weekEndDate = $now->copy()->endOfWeek()->toDateString();
         $monthStart = $now->copy()->startOfMonth()->format('Y-m-d H:i:s');
         $monthEnd = $now->copy()->endOfMonth()->format('Y-m-d H:i:s');
         $monthStartDate = $now->copy()->startOfMonth()->toDateString();
         $monthEndDate = $now->copy()->endOfMonth()->toDateString();
 
-        // 1. Single aggregate query for all Order KPIs (today, this month, and all-time)
+        // 1. Single aggregate query for all Order KPIs (today, this week, this month, and all-time)
         $orderStats = DB::table('orders')
             ->whereNull('deleted_at')
             ->selectRaw(
                 "
                 COALESCE(SUM(CASE WHEN status != ? AND created_at BETWEEN ? AND ? THEN total_amount ELSE 0 END), 0) AS sales_today,
+                COALESCE(SUM(CASE WHEN status != ? AND created_at BETWEEN ? AND ? THEN total_amount ELSE 0 END), 0) AS sales_this_week,
+                SUM(CASE WHEN status != ? AND created_at BETWEEN ? AND ? THEN 1 ELSE 0 END) AS orders_this_week,
                 COALESCE(SUM(CASE WHEN status != ? AND created_at BETWEEN ? AND ? THEN total_amount ELSE 0 END), 0) AS sales_this_month,
                 COALESCE(SUM(CASE WHEN status != ? THEN total_amount ELSE 0 END), 0) AS sales_all_time,
                 SUM(CASE WHEN status != ? THEN 1 ELSE 0 END) AS total_orders,
@@ -48,6 +54,8 @@ class DashboardController extends Controller
                 ",
                 [
                     OrderStatus::Cancelled->value, $todayStart, $todayEnd,
+                    OrderStatus::Cancelled->value, $weekStart, $weekEnd,
+                    OrderStatus::Cancelled->value, $weekStart, $weekEnd,
                     OrderStatus::Cancelled->value, $monthStart, $monthEnd,
                     OrderStatus::Cancelled->value,
                     OrderStatus::Cancelled->value,
@@ -60,16 +68,17 @@ class DashboardController extends Controller
             )
             ->first();
 
-        // 2. Single aggregate query for Expenses today, this month, and all time
+        // 2. Single aggregate query for Expenses today, this week, this month, and all time
         $expenseStats = DB::table('expenses')
             ->whereNull('deleted_at')
             ->selectRaw(
                 '
                 COALESCE(SUM(CASE WHEN expense_date = ? THEN amount ELSE 0 END), 0) AS expenses_today,
+                COALESCE(SUM(CASE WHEN expense_date BETWEEN ? AND ? THEN amount ELSE 0 END), 0) AS expenses_this_week,
                 COALESCE(SUM(CASE WHEN expense_date BETWEEN ? AND ? THEN amount ELSE 0 END), 0) AS expenses_this_month,
                 COALESCE(SUM(amount), 0) AS expenses_all_time
                 ',
-                [$todayDate, $monthStartDate, $monthEndDate]
+                [$todayDate, $weekStartDate, $weekEndDate, $monthStartDate, $monthEndDate]
             )
             ->first();
 
@@ -101,19 +110,25 @@ class DashboardController extends Controller
             ];
         }
 
+        $salesWeek = round((float) ($orderStats->sales_this_week ?? 0), 2);
         $salesMonth = round((float) ($orderStats->sales_this_month ?? 0), 2);
         $salesAll = round((float) ($orderStats->sales_all_time ?? 0), 2);
+        $expensesWeek = round((float) ($expenseStats->expenses_this_week ?? 0), 2);
         $expensesMonth = round((float) ($expenseStats->expenses_this_month ?? 0), 2);
         $expensesAll = round((float) ($expenseStats->expenses_all_time ?? 0), 2);
 
         $response = response()->json([
             'kpis' => [
                 'sales_today' => round((float) ($orderStats->sales_today ?? 0), 2),
+                'sales_this_week' => $salesWeek,
                 'sales_this_month' => $salesMonth,
                 'sales_all_time' => $salesAll,
+                'orders_this_week' => (int) ($orderStats->orders_this_week ?? 0),
                 'expenses_today' => round((float) ($expenseStats->expenses_today ?? 0), 2),
+                'expenses_this_week' => $expensesWeek,
                 'expenses_this_month' => $expensesMonth,
                 'expenses_all_time' => $expensesAll,
+                'net_profit_this_week' => round($salesWeek - $expensesWeek, 2),
                 'net_profit_this_month' => round($salesMonth - $expensesMonth, 2),
                 'net_profit_all_time' => round($salesAll - $expensesAll, 2),
                 'total_orders' => (int) ($orderStats->total_orders ?? 0),

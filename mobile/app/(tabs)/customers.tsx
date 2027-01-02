@@ -37,7 +37,7 @@ const CustomerRow = React.memo(function CustomerRow({
   const metaText = [c.phone, c.email].filter(Boolean).join(' · ');
   return (
     <View style={styles.card}>
-      <View style={{ flex: 1 }}>
+      <View style={{ flex: 1, minWidth: 0 }}>
         <View style={styles.rowGap}>
           <Text style={styles.name}>{c.name}</Text>
           {c._pending ? <Text style={styles.pending}>Saved offline</Text> : null}

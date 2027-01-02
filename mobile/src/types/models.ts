@@ -187,11 +187,15 @@ export interface PendingUpload {
 
 export interface DashboardKpis {
   sales_today: number;
+  sales_this_week: number;
   sales_this_month: number;
   sales_all_time: number;
+  orders_this_week: number;
   expenses_today: number;
+  expenses_this_week: number;
   expenses_this_month: number;
   expenses_all_time: number;
+  net_profit_this_week: number;
   net_profit_this_month: number;
   net_profit_all_time: number;
   total_orders: number;

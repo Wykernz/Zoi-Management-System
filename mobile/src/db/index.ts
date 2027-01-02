@@ -1,6 +1,6 @@
 import { localDb } from './localDb';
 import { nowIso, todayIsoDate } from '@/theme';
-import { manilaDateDaysAgo, toManilaDateKey } from '@/utils/datetime';
+import { manilaDateDaysAgo, manilaWeekBounds, toManilaDateKey } from '@/utils/datetime';
 import type {
   DashboardKpis,
   Expense,
@@ -72,6 +72,7 @@ export function computeDashboardKpis(
 ): DashboardKpis {
   const today = todayIsoDate();
   const monthPrefix = today.slice(0, 7);
+  const { start: weekStart, end: weekEnd } = manilaWeekBounds();
 
   const paidStepOrderIds = new Set<string>();
   for (const s of steps) {
@@ -89,6 +90,12 @@ export function computeDashboardKpis(
     .filter((o) => orderBusinessDay(o) === today)
     .reduce((sum, o) => sum + safeNum(o.total_amount), 0);
 
+  const weekOrders = activeOrders.filter((o) => {
+    const day = orderBusinessDay(o);
+    return day >= weekStart && day <= weekEnd;
+  });
+  const salesWeek = weekOrders.reduce((sum, o) => sum + safeNum(o.total_amount), 0);
+
   const salesMonth = activeOrders
     .filter((o) => orderBusinessDay(o).slice(0, 7) === monthPrefix)
     .reduce((sum, o) => sum + safeNum(o.total_amount), 0);
@@ -98,6 +105,12 @@ export function computeDashboardKpis(
   const activeExpenses = expenses.filter((e) => !e.deleted_at);
   const expensesToday = activeExpenses
     .filter((e) => toManilaDateKey(e.expense_date) === today)
+    .reduce((sum, e) => sum + safeNum(e.amount), 0);
+  const expensesWeek = activeExpenses
+    .filter((e) => {
+      const day = toManilaDateKey(e.expense_date);
+      return day >= weekStart && day <= weekEnd;
+    })
     .reduce((sum, e) => sum + safeNum(e.amount), 0);
   const expensesMonth = activeExpenses
     .filter((e) => toManilaDateKey(e.expense_date).slice(0, 7) === monthPrefix)
@@ -133,11 +146,15 @@ export function computeDashboardKpis(
 
   return {
     sales_today: Math.round(salesToday * 100) / 100,
+    sales_this_week: Math.round(salesWeek * 100) / 100,
     sales_this_month: Math.round(salesMonth * 100) / 100,
     sales_all_time: Math.round(salesAllTime * 100) / 100,
+    orders_this_week: weekOrders.length,
     expenses_today: Math.round(expensesToday * 100) / 100,
+    expenses_this_week: Math.round(expensesWeek * 100) / 100,
     expenses_this_month: Math.round(expensesMonth * 100) / 100,
     expenses_all_time: Math.round(expensesAllTime * 100) / 100,
+    net_profit_this_week: Math.round((salesWeek - expensesWeek) * 100) / 100,
     net_profit_this_month: Math.round((salesMonth - expensesMonth) * 100) / 100,
     net_profit_all_time: Math.round((salesAllTime - expensesAllTime) * 100) / 100,
     total_orders: activeOrders.length,
