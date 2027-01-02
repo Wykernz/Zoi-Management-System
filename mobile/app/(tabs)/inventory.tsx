@@ -11,9 +11,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { generateUuid, localDb } from '@/db';
+import { generateUuid, localDb, safeNum } from '@/db';
 import { useSync } from '@/sync/SyncContext';
 import { ScreenHeader } from '@/components/ScreenHeader';
 import { LiquidBackdrop } from '@/components/LiquidBackdrop';
@@ -74,6 +74,7 @@ const InventoryRow = React.memo(function InventoryRow({
 export default function InventoryScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [items, setItems] = useState<InventoryItem[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -104,9 +105,9 @@ export default function InventoryScreen() {
         id: generateUuid(),
         name: name.trim(),
         unit: unit.trim() || 'pcs',
-        current_stock: Number(stock) || 0,
-        reorder_level: Number(reorder) || 0,
-        unit_cost: Number(cost) || 0,
+        current_stock: Math.max(0, safeNum(stock)),
+        reorder_level: Math.max(0, safeNum(reorder)),
+        unit_cost: Math.max(0, safeNum(cost)),
         created_at: ts,
         updated_at: ts,
         deleted_at: null,
@@ -123,6 +124,8 @@ export default function InventoryScreen() {
       });
       setName('');
       setStock('0');
+      setReorder('5');
+      setCost('0');
       setModalOpen(false);
       notifyLocalChange();
     } finally {
@@ -199,7 +202,7 @@ export default function InventoryScreen() {
           maxToRenderPerBatch={10}
           windowSize={5}
           removeClippedSubviews={Platform.OS !== 'web'}
-          contentContainerStyle={[styles.body, contentStyle]}
+          contentContainerStyle={[styles.body, contentStyle, { paddingBottom: Math.max(108, insets.bottom + 98) }]}
           refreshControl={
             <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
           }

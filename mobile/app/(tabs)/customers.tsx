@@ -11,7 +11,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { generateUuid, localDb } from '@/db';
 import { useSync } from '@/sync/SyncContext';
@@ -56,6 +56,7 @@ const CustomerRow = React.memo(function CustomerRow({
 export default function CustomersScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [search, setSearch] = useState('');
@@ -198,7 +199,7 @@ export default function CustomersScreen() {
           maxToRenderPerBatch={10}
           windowSize={5}
           removeClippedSubviews={Platform.OS !== 'web'}
-          contentContainerStyle={[styles.body, contentStyle]}
+          contentContainerStyle={[styles.body, contentStyle, { paddingBottom: Math.max(108, insets.bottom + 98) }]}
           refreshControl={
             <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
           }

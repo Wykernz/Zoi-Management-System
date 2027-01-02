@@ -231,6 +231,7 @@ export default function OrdersScreen() {
   // Detail & Edit modals
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
   const [payAmount, setPayAmount] = useState('');
+  const [recordingPayment, setRecordingPayment] = useState(false);
   const [editOrderOpen, setEditOrderOpen] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
   const [editType, setEditType] = useState<FulfillmentType>('delivery');
@@ -830,59 +831,95 @@ export default function OrdersScreen() {
   };
 
   const recordPayment = async (order: Order) => {
-    const amt = Math.round(Number(payAmount) * 100) / 100;
-    if (!amt || amt <= 0) return;
+    if (recordingPayment) return;
+    const total = Number(order.total_amount || 0);
+    const alreadyPaid = Number(order.amount_paid || 0);
+    const remaining = Math.max(0, Math.round((total - alreadyPaid) * 100) / 100);
+    const rawAmt = Math.round(Number(payAmount) * 100) / 100;
+    if (!Number.isFinite(rawAmt) || rawAmt <= 0 || remaining <= 0) return;
+    const amt = Math.min(rawAmt, remaining);
 
-    const ts = nowIso();
-    const payId = generateUuid();
-    const payment: Payment = {
-      id: payId,
-      order_id: order.id,
-      payment_type: amt >= Number(order.total_amount) - Number(order.amount_paid) ? 'payment' : 'down_payment',
-      amount: amt,
-      payment_method: 'cash',
-      idempotency_key: payId,
-      paid_at: ts,
-      status: 'posted',
-      created_at: ts,
-      updated_at: ts,
-      deleted_at: null,
-      _pending: true,
-    };
+    setRecordingPayment(true);
+    try {
+      const ts = nowIso();
+      const payId = generateUuid();
+      const payment: Payment = {
+        id: payId,
+        order_id: order.id,
+        payment_type: amt >= remaining ? 'payment' : 'down_payment',
+        amount: amt,
+        payment_method: 'cash',
+        idempotency_key: payId,
+        paid_at: ts,
+        status: 'posted',
+        created_at: ts,
+        updated_at: ts,
+        deleted_at: null,
+        _pending: true,
+      };
 
-    const newPaid = Math.min(Number(order.total_amount), Number(order.amount_paid) + amt);
-    const updatedOrder: Order = {
-      ...order,
-      amount_paid: newPaid,
-      payment_status: newPaid >= Number(order.total_amount) ? 'fully_paid' : 'partially_paid',
-      updated_at: ts,
-      _pending: true,
-    };
+      const newPaid = Math.min(total, Math.round((alreadyPaid + amt) * 100) / 100);
+      const isNowFullyPaid = total > 0 && newPaid >= total - 0.005;
+      const updatedOrder: Order = {
+        ...order,
+        amount_paid: newPaid,
+        payment_status: isNowFullyPaid ? 'fully_paid' : 'partially_paid',
+        updated_at: ts,
+        _pending: true,
+      };
 
-    await localDb.put('payments', payment);
-    await localDb.enqueueMutation({
-      idempotency_key: generateUuid(),
-      entity: 'payments',
-      action: 'create',
-      record_id: payId,
-      updated_at: ts,
-      data: payment,
-    });
+      await localDb.put('payments', payment);
+      await localDb.enqueueMutation({
+        idempotency_key: generateUuid(),
+        entity: 'payments',
+        action: 'create',
+        record_id: payId,
+        updated_at: ts,
+        data: payment,
+      });
 
-    await localDb.put('orders', updatedOrder);
-    await localDb.enqueueMutation({
-      idempotency_key: generateUuid(),
-      entity: 'orders',
-      action: 'update',
-      record_id: order.id,
-      updated_at: ts,
-      data: updatedOrder,
-    });
+      // Keep the Paid checklist step in sync when an order becomes fully paid
+      if (isNowFullyPaid) {
+        const payStep = allSteps.find(
+          (s) => s.order_id === order.id && s.step_key === 'payment_verified' && !s.deleted_at,
+        );
+        if (payStep && !payStep.is_completed) {
+          const updatedStep: OrderFulfillmentStep = {
+            ...payStep,
+            is_completed: true,
+            completed_at: ts,
+            updated_at: ts,
+            _pending: true,
+          };
+          await localDb.put('order_fulfillment_steps', updatedStep);
+          await localDb.enqueueMutation({
+            idempotency_key: generateUuid(),
+            entity: 'order_fulfillment_steps',
+            action: 'update',
+            record_id: payStep.id,
+            updated_at: ts,
+            data: updatedStep,
+          });
+        }
+      }
 
-    setPayAmount('');
-    setSelectedOrder(updatedOrder);
-    hapticSuccess();
-    notifyLocalChange();
+      await localDb.put('orders', updatedOrder);
+      await localDb.enqueueMutation({
+        idempotency_key: generateUuid(),
+        entity: 'orders',
+        action: 'update',
+        record_id: order.id,
+        updated_at: ts,
+        data: updatedOrder,
+      });
+
+      setPayAmount('');
+      setSelectedOrder(updatedOrder);
+      hapticSuccess();
+      notifyLocalChange();
+    } finally {
+      setRecordingPayment(false);
+    }
   };
 
   const confirmDeleteOrder = async () => {
@@ -1276,7 +1313,7 @@ export default function OrdersScreen() {
                   )}
 
                   {/* Quick Payment */}
-                  {Number(selectedOrder.total_amount) - Number(selectedOrder.amount_paid) > 0 ? (
+                  {isOrderUnpaid(selectedOrder) ? (
                     <View style={styles.payRow}>
                       <TextInput
                         value={payAmount}
@@ -1286,7 +1323,11 @@ export default function OrdersScreen() {
                         placeholderTextColor={theme.muted}
                         style={[styles.input, { flex: 1 }]}
                       />
-                      <AppButton label="Pay" onPress={() => recordPayment(selectedOrder)} />
+                      <AppButton
+                        label="Pay"
+                        loading={recordingPayment}
+                        onPress={() => recordPayment(selectedOrder)}
+                      />
                     </View>
                   ) : null}
                 </ScrollView>

@@ -12,7 +12,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { generateUuid, localDb, safeNum } from '@/db';
 import { toManilaDateKey } from '@/utils/datetime';
@@ -79,6 +79,7 @@ const ExpenseRow = React.memo(function ExpenseRow({
 export default function ExpensesScreen() {
   const { dataVersion, notifyLocalChange, triggerSync, status } = useSync();
   const { contentStyle } = useResponsive();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(true);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -240,7 +241,7 @@ export default function ExpensesScreen() {
           maxToRenderPerBatch={10}
           windowSize={5}
           removeClippedSubviews={Platform.OS !== 'web'}
-          contentContainerStyle={[styles.body, contentStyle]}
+          contentContainerStyle={[styles.body, contentStyle, { paddingBottom: Math.max(108, insets.bottom + 98) }]}
           refreshControl={
             <RefreshControl refreshing={status === 'syncing'} onRefresh={triggerSync} tintColor={theme.primary} />
           }
